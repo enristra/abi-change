@@ -23,6 +23,29 @@ using UnityEngine.UI;
 [AddComponentMenu("ABI/Intro Sequence")]
 public class IntroSequence : MonoBehaviour
 {
+    /// <summary>Moments of the sequence a narration caption can be tied to.</summary>
+    public enum Beat { Establish, Sleeping, Parapet, GazeTrees, GazeMountains, Decision }
+
+    [System.Serializable]
+    public class Caption
+    {
+        public Beat beat;
+        [Tooltip("Seconds after the beat starts, or after the previous caption of the same beat.")]
+        public float delay;
+        public float duration = 3.6f;
+        [TextArea(1, 3)]
+        public string text;
+
+        public Caption() { }
+
+        public Caption(Beat beat, float delay, string text)
+        {
+            this.beat = beat;
+            this.delay = delay;
+            this.text = text;
+        }
+    }
+
     [Header("Mascot")]
     [Tooltip("Root of the mascot. Its pivot must be at the feet, facing +Z.")]
     public Transform mascot;
@@ -74,6 +97,22 @@ public class IntroSequence : MonoBehaviour
     public CanvasGroup quoteLine2;
     public CanvasGroup logoGroup;
 
+    [Header("Narration captions (one at a time, never during the dialogue)")]
+    public Caption[] captions =
+    {
+        new Caption(Beat.Establish, 1f, "Long ago, a group of explorers built this tower to watch over the world."),
+        new Caption(Beat.Establish, 0f, "One day they set off... and never came back."),
+        new Caption(Beat.Sleeping, 0.5f, "Abi has lived here alone ever since, counting the days."),
+        new Caption(Beat.Parapet, 0.2f, "Every morning, Abi climbs to the top and looks out at the world."),
+        new Caption(Beat.GazeTrees, 0.3f, "Nature has taken back everything the explorers left behind."),
+        new Caption(Beat.GazeMountains, 0.3f, "Somewhere out there, their path is still waiting."),
+        new Caption(Beat.Decision, 0.3f, "But today, something is different. Today, Abi is not alone."),
+    };
+    public CanvasGroup captionGroup;
+    public TMP_Text captionText;
+    public TMP_Text captionShadow;
+    public float captionFadeTime = 0.5f;
+
     [Header("Dialogue (Abi turns to the player on the balcony; empty = skipped)")]
     public string speakerName = "Abi";
     [TextArea(2, 5)]
@@ -89,6 +128,7 @@ public class IntroSequence : MonoBehaviour
 
     [Header("Timings (seconds)")]
     public float fadeInTime = 2.5f;
+    [Tooltip("Minimum time on the tower before the cut; the sequence also waits for its captions.")]
     public float establishHoldTime = 3.5f;
     public float sleepTime = 1.5f;
     public float wakeUpTime = 0.8f;
@@ -128,6 +168,9 @@ public class IntroSequence : MonoBehaviour
 
     Vector3 _baseScale;
     bool _talking;
+    bool _sleeping;
+    int _captionsPending;
+    bool _captionShowing;
     TrailerDirector _trailer;
 
     void Start()
@@ -146,6 +189,9 @@ public class IntroSequence : MonoBehaviour
         SetAlpha(quoteLine1, 0f);
         SetAlpha(quoteLine2, 0f);
         SetAlpha(logoGroup, 0f);
+        SetAlpha(captionGroup, 0f);
+        if (gazeDirector != null)
+            gazeDirector.onShotStart = i => Cue(i == 1 ? Beat.GazeTrees : i == 2 ? Beat.GazeMountains : (Beat)(-1));
         if (hintText != null) hintText.enabled = false;
 
         StartCoroutine(LoadTrailer());
@@ -155,17 +201,24 @@ public class IntroSequence : MonoBehaviour
     IEnumerator Run()
     {
         // 1. The tower, alone in the mist.
-        StartCoroutine(Push(camEstablish, establishPush, fadeInTime + establishHoldTime + 0.6f));
+        StartCoroutine(Push(camEstablish, establishPush, fadeInTime + establishHoldTime + 10f));
+        Cue(Beat.Establish);
         yield return Fade(fade, 1f, 0f, fadeInTime);
         yield return new WaitForSeconds(establishHoldTime);
+        yield return WaitForCaptions();
         yield return Fade(fade, 0f, 1f, 0.6f);
 
         // 2. Inside: Abi wakes up, seen from behind.
         yield return CutTo(camBed);
         StartCoroutine(Push(camBed, bedPush, 0.8f + sleepTime + wakeUpTime + lookAroundTime + 3f));
-        StartCoroutine(Breathe(sleepTime + 0.8f));
+        _sleeping = true;
+        StartCoroutine(Breathe());
+        Cue(Beat.Sleeping);
         yield return Fade(fade, 1f, 0f, 0.8f);
         yield return new WaitForSeconds(sleepTime);
+        yield return WaitForCaptions();
+        _sleeping = false;
+        yield return null;
 
         yield return Squash(0.15f);
         yield return MoveTo(poseStanding.position, poseStanding.rotation, wakeUpTime, 0.5f);
@@ -186,6 +239,7 @@ public class IntroSequence : MonoBehaviour
         yield return MoveTo(poseHatch.position, poseHatch.rotation, 0.35f, 0.3f); // pops out
         yield return WalkTo(poseParapet.position, walkSteps);
         yield return Rotate(mascot.rotation, poseParapet.rotation, 0.3f);
+        Cue(Beat.Parapet);
 
         SetShot(camOverShoulder);
         yield return new WaitForSeconds(cameraBlendTime * 0.7f);
@@ -193,6 +247,7 @@ public class IntroSequence : MonoBehaviour
         yield return new WaitForSeconds(0.4f);
 
         // 4. Through the spyglass, the camera follows Abi's gaze over the landscape.
+        yield return WaitForCaptions();
         yield return Fade(fade, 0f, 1f, 0.25f);
         if (gazeDirector != null)
         {
@@ -201,6 +256,7 @@ public class IntroSequence : MonoBehaviour
             yield return Fade(fade, 1f, 0f, 0.3f);
             StartCoroutine(ZoomSpyglassAfter(spyglassCircleTime));
             yield return gazeDirector.Play();
+            yield return WaitForCaptions();
             if (_trailer != null)
             {
                 yield return Fade(fade, 0f, 1f, 0.4f);
@@ -218,7 +274,9 @@ public class IntroSequence : MonoBehaviour
 
         // 5. Abi decides to leave.
         yield return CutTo(camBalconyFront);
+        Cue(Beat.Decision);
         yield return Fade(fade, 1f, 0f, 0.5f);
+        yield return WaitForCaptions();
         yield return new WaitForSeconds(0.4f);
         yield return Squash(0.15f);
         yield return MoveTo(mascot.position, mascot.rotation, 0.35f, 0.25f); // determined little hop
@@ -288,6 +346,45 @@ public class IntroSequence : MonoBehaviour
             var d = root.GetComponentInChildren<TrailerDirector>(true);
             if (d != null) { _trailer = d; break; }
         }
+    }
+
+    // ---------- Narration captions ----------
+
+    /// <summary>Shows every caption tied to this beat, one after the other.</summary>
+    void Cue(Beat beat)
+    {
+        if (captions == null || captionText == null) return;
+        var list = new System.Collections.Generic.List<Caption>();
+        foreach (var c in captions)
+            if (c != null && c.beat == beat && !string.IsNullOrEmpty(c.text)) list.Add(c);
+        if (list.Count == 0) return;
+        _captionsPending++;
+        StartCoroutine(ShowCaptions(list));
+    }
+
+    IEnumerator ShowCaptions(System.Collections.Generic.List<Caption> list)
+    {
+        foreach (var c in list)
+        {
+            if (c.delay > 0f) yield return new WaitForSeconds(c.delay);
+            while (_captionShowing) yield return null; // never two captions at once
+            _captionShowing = true;
+
+            captionText.text = c.text;
+            if (captionShadow != null) captionShadow.text = c.text;
+            yield return Fade(captionGroup, 0f, 1f, captionFadeTime);
+            yield return new WaitForSeconds(c.duration);
+            yield return Fade(captionGroup, 1f, 0f, captionFadeTime);
+
+            _captionShowing = false;
+        }
+        _captionsPending--;
+    }
+
+    /// <summary>Waits until every cued caption has been shown.</summary>
+    IEnumerator WaitForCaptions()
+    {
+        while (_captionsPending > 0) yield return null;
     }
 
     // ---------- Dialogue ----------
@@ -540,9 +637,9 @@ public class IntroSequence : MonoBehaviour
         mascot.localScale = _baseScale;
     }
 
-    IEnumerator Breathe(float duration)
+    IEnumerator Breathe()
     {
-        for (float t = 0f; t < duration; t += Time.deltaTime)
+        for (float t = 0f; _sleeping; t += Time.deltaTime)
         {
             float s = 1f + Mathf.Sin(t * 2.5f) * 0.04f;
             mascot.localScale = new Vector3(_baseScale.x * s, _baseScale.y, _baseScale.z * s);

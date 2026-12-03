@@ -39,6 +39,9 @@ public class TrailerDirector : MonoBehaviour
     public AudioSource music;
     public float musicFadeTime = 1.2f;
 
+    /// <summary>Called with the shot index when each shot starts (used to time narration captions).</summary>
+    public Action<int> onShotStart;
+
     [Header("Timing")]
     public float dipTime = 0.2f;
     public float titleFadeTime = 0.5f;
@@ -88,6 +91,7 @@ public class TrailerDirector : MonoBehaviour
             if (i > 0) yield return Fade(dip, 0f, 1f, dipTime);
             Pose(shot, 0f);
             if (i > 0) StartCoroutine(Fade(dip, 1f, 0f, dipTime));
+            onShotStart?.Invoke(i);
 
             bool hasTitle = !string.IsNullOrEmpty(shot.title) && titleText != null;
             if (hasTitle)

@@ -870,6 +870,16 @@ public static class IntroSceneBuilder
         seq.hintText = Label(MakeRect("Hint", box, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-420f, 12f), new Vector2(-28f, 56f)),
             "Space / Click  >", 26f, TextAlignmentOptions.BottomRight, new Color(0.93f, 0.74f, 0.4f), font);
 
+        // Narration captions: storybook text near the bottom, soft shadow, no box
+        var caption = MakeRect("Caption", canvasGo.transform, new Vector2(0.1f, 0.08f), new Vector2(0.9f, 0.22f));
+        seq.captionGroup = caption.gameObject.AddComponent<CanvasGroup>();
+        seq.captionGroup.blocksRaycasts = false;
+        seq.captionGroup.alpha = 0f;
+        seq.captionShadow = Label(MakeRect("Shadow", caption, Vector2.zero, Vector2.one, new Vector2(3f, -3f), new Vector2(3f, -3f)),
+            "", 46f, TextAlignmentOptions.Center, new Color(0f, 0f, 0f, 0.65f), font);
+        seq.captionText = Label(MakeRect("Text", caption, Vector2.zero, Vector2.one),
+            "", 46f, TextAlignmentOptions.Center, new Color(0.98f, 0.95f, 0.86f), font);
+
         // Fade to/from black
         var fade = MakeRect("Fade", canvasGo.transform, Vector2.zero, Vector2.one);
         Fill(fade, Color.black);
