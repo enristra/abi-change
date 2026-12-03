@@ -13,11 +13,11 @@ using UnityEngine.UI;
 /// Builds the Intro scene for the ABI.change pitch demo.
 /// Menu: ABI > Build Intro Scene
 ///
-/// A sunlit, overgrown stone tower high above a glade reclaimed by nature.
-/// The mascot (a round white character with a light blue hood, purple scarf,
-/// teal backpack and brown boots, built from primitives as a stand-in) wakes up,
-/// walks to the window, looks through a spyglass at the glade with red butterflies,
-/// then speaks in a visual novel dialogue box. Running it again rebuilds the scene.
+/// A stone tower alone in a misty landscape. Abi wakes up in the room at the top,
+/// climbs to the balcony, looks through a spyglass at forests, mountains and a
+/// mysterious path, then walks down the outside stairs and sets off along the path.
+/// Uses Assets/Abi2.fbx as the mascot when present, otherwise a stand-in built from
+/// primitives. Running it again rebuilds the scene from scratch (it asks first).
 /// </summary>
 public static class IntroSceneBuilder
 {
@@ -28,15 +28,17 @@ public static class IntroSceneBuilder
     const string MascotModelPath = "Assets/Abi2.fbx"; // used if present, otherwise a stand-in built from primitives
 
     // Tower
-    const float E = 18f;            // height of the tower room floor above the glade
+    const float E = 18f;            // height of the room floor above the ground
     const float R = 3.4f;           // inner radius (to the middle of each wall)
     const float H = 4.2f;           // room height
     const float T = 0.4f;           // wall thickness
     const int Sides = 12;
     const float WinHalf = 0.62f, WinBottom = 0.35f, WinTop = 2.7f;
     const float MattressTop = 0.63f; // above the room floor
-
-    static readonly Vector3 GladeCenter = new Vector3(0f, 0f, 40f);
+    const float Outer = R + T;               // outer radius of the tower
+    const float RoofTop = E + H + 0.5f;      // floor of the balcony on top of the tower
+    const float StairR = Outer + 0.7f;       // radius of the outside spiral stairs
+    const float ParapetHeight = 0.45f;       // low enough for Abi to look over it
 
     // ---------------------------------------------------------------------
     // Menu entries
@@ -56,8 +58,9 @@ public static class IntroSceneBuilder
 
         var m = new Mats();
         var sun = BuildLighting();
-        BuildTower(m);
-        BuildGlade(m);
+        Transform roomStairs, descent;
+        BuildTower(m, out roomStairs, out descent);
+        var pathWalk = BuildLandscape(m);
 
         // Mascot
         Transform spyglass, pocket, eye;
@@ -67,19 +70,28 @@ public static class IntroSceneBuilder
         var poses = new GameObject("Poses").transform;
         var poseLying = MakePose("Pose_Lying", poses, new Vector3(0f, E + MattressTop + lift, -0.8f), Quaternion.Euler(-90f, 0f, 0f));
         var poseStanding = MakePose("Pose_Standing", poses, new Vector3(0f, E + MattressTop, -1.3f), Quaternion.identity);
-        var poseWindow = MakePose("Pose_Window", poses, new Vector3(0f, E, 2.75f), Quaternion.identity);
+        var stairsFoot = MakePose("Pose_StairsFoot", poses, OnCircle(2.1f, 42f, E), Quaternion.Euler(0f, 42f, 0f));
+        var hatchPos = OnCircle(2.2f, 225f, RoofTop);
+        var parapetPos = new Vector3(0f, RoofTop, Outer - 0.65f);
+        var poseHatch = MakePose("Pose_Hatch", poses, hatchPos, Quaternion.LookRotation(Flat(parapetPos - hatchPos)));
+        var poseParapet = MakePose("Pose_Parapet", poses, parapetPos, Quaternion.identity);
         mascot.SetPositionAndRotation(poseLying.position, poseLying.rotation);
 
         // Cameras
         var camRoot = new GameObject("Cameras").transform;
         var brain = BuildMainCamera(camRoot);
-        var camBed = Shot("Shot_1_Bed", camRoot, new Vector3(0.9f, E + 1.7f, -2.9f), new Vector3(0f, E + 0.7f, 0.8f));
-        var camWindow = Shot("Shot_2_OverShoulder", camRoot, new Vector3(0.55f, E + 1.25f, 1.85f), new Vector3(0f, E - 5f, 20f));
-        var camSpyglass = Shot("Shot_3_Spyglass", camRoot, new Vector3(0f, 4.5f, 31f), new Vector3(0f, 1.2f, 40f));
-        var camFront = Shot("Shot_4_Front", camRoot, new Vector3(0f, E + 1.15f, 0.55f), new Vector3(0f, E + 0.62f, 2.75f));
-        camWindow.SetActive(false);
-        camSpyglass.SetActive(false);
-        camFront.SetActive(false);
+        var camEstablish = Shot("Shot_1_Establish", camRoot, new Vector3(-55f, 30f, -75f), new Vector3(0f, 15f, 0f));
+        var camBed = Shot("Shot_2_Bed", camRoot, new Vector3(0.9f, E + 1.7f, -2.9f), new Vector3(0.6f, E + 0.8f, 0.8f));
+        var camHatch = Shot("Shot_3_Balcony", camRoot, new Vector3(-5.5f, RoofTop + 3f, -6f), new Vector3(-0.3f, RoofTop + 0.3f, 0.8f));
+        var camOverShoulder = Shot("Shot_4_OverShoulder", camRoot, parapetPos + new Vector3(0.5f, 1.3f, -1.15f), new Vector3(0f, 8f, 45f));
+        var camBalconyFront = Shot("Shot_5_Decision", camRoot, parapetPos + new Vector3(0.3f, 1.1f, 2.6f), parapetPos + new Vector3(0f, 0.55f, 0f));
+        var camDescentWide = Shot("Shot_6_DescentWide", camRoot, new Vector3(34f, 20f, 26f), new Vector3(0f, 15f, 0f));
+        var camDescentLow = Shot("Shot_7_DescentLow", camRoot, new Vector3(-13f, 1.4f, 6f), new Vector3(-3f, 2.5f, -0.5f));
+        var camPath = Shot("Shot_8_Path", camRoot, new Vector3(1.4f, 1.8f, 4.6f), new Vector3(0f, 1f, 30f));
+        foreach (var c in new[] { camBed, camHatch, camOverShoulder, camBalconyFront, camDescentWide, camDescentLow, camPath })
+            c.SetActive(false);
+
+        var gaze = BuildGaze(camRoot);
 
         BuildVolume();
 
@@ -90,15 +102,26 @@ public static class IntroSceneBuilder
         seq.mascot = mascot;
         seq.poseLying = poseLying;
         seq.poseStanding = poseStanding;
-        seq.poseWindow = poseWindow;
+        seq.stairsFoot = stairsFoot;
+        seq.roomStairs = roomStairs;
+        seq.poseHatch = poseHatch;
+        seq.poseParapet = poseParapet;
+        seq.descentPath = descent;
+        seq.pathWalk = pathWalk;
         seq.spyglass = spyglass;
         seq.spyglassPocket = pocket;
         seq.spyglassEye = eye;
         seq.brain = brain;
+        seq.camEstablish = camEstablish;
         seq.camBed = camBed;
-        seq.camWindow = camWindow;
-        seq.camSpyglass = camSpyglass;
-        seq.camFront = camFront;
+        seq.camHatch = camHatch;
+        seq.camOverShoulder = camOverShoulder;
+        seq.camBalconyFront = camBalconyFront;
+        seq.camDescentWide = camDescentWide;
+        seq.camDescentLow = camDescentLow;
+        seq.camPath = camPath;
+        seq.gazeDirector = gaze;
+        seq.trailerScene = "";
 
         RenderSettings.sun = sun;
 
@@ -107,6 +130,24 @@ public static class IntroSceneBuilder
         AssetDatabase.SaveAssets();
         Selection.activeGameObject = seqGo;
         Debug.Log("[ABI] Intro scene built at " + ScenePath + ". Press Play to watch it.");
+    }
+
+    /// <summary>The path into the mist, from the foot of the tower (t = 0) to its mysterious end (t = 1).</summary>
+    static Vector3 PathPoint(float t)
+    {
+        return new Vector3(10f * Mathf.Sin(3f * t) * t, 0f, 8f + 175f * t);
+    }
+
+    static Vector3 OnCircle(float radius, float yawDegrees, float y)
+    {
+        var d = Quaternion.Euler(0f, yawDegrees, 0f) * Vector3.forward * radius;
+        return new Vector3(d.x, y, d.z);
+    }
+
+    static Vector3 Flat(Vector3 v)
+    {
+        v.y = 0f;
+        return v.sqrMagnitude > 0.0001f ? v : Vector3.forward;
     }
 
     /// <summary>
@@ -209,29 +250,28 @@ public static class IntroSceneBuilder
         RenderSettings.ambientEquatorColor = new Color(0.55f, 0.53f, 0.47f);
         RenderSettings.ambientGroundColor = new Color(0.27f, 0.22f, 0.17f);
 
-        // Faint warm fog for depth over the glade.
+        // The landscape is wrapped in mist: pale, slightly cool fog.
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogDensity = 0.006f;
-        RenderSettings.fogColor = new Color(0.88f, 0.86f, 0.74f);
+        RenderSettings.fogDensity = 0.0075f;
+        RenderSettings.fogColor = new Color(0.78f, 0.82f, 0.84f);
 
         return sun;
     }
 
     // ---------------------------------------------------------------------
-    // The tower room
+    // The tower: room, balcony on top, stairs inside and outside
     // ---------------------------------------------------------------------
 
-    static void BuildTower(Mats m)
+    static void BuildTower(Mats m, out Transform roomStairs, out Transform descent)
     {
         var tower = new GameObject("Tower").transform;
         var rnd = new System.Random(3);
         float Rn(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
 
-        float outer = R + T;
         float segWidth = 2f * (R + T * 0.5f) * Mathf.Tan(Mathf.PI / Sides) + 0.08f;
 
-        // Walls: a ring of stone segments, the one facing +Z has the window.
+        // Room walls: a ring of stone segments, the one facing +Z has the window.
         var walls = new GameObject("Walls").transform;
         walls.SetParent(tower);
         for (int i = 0; i < Sides; i++)
@@ -258,13 +298,13 @@ public static class IntroSceneBuilder
             BoxLocal("Lintel", seg, new Vector3(0f, -H * 0.5f + WinTop, 0f), new Vector3(WinHalf * 2f + 0.3f, 0.12f, T + 0.08f), m.stoneLight);
         }
 
-        // Floor, ceiling, roof and the tower trunk down to the glade.
-        Disc("Floor", tower, new Vector3(0f, E - 0.1f, 0f), outer * 2f, 0.1f, m.stoneDark);
-        Disc("Ceiling", tower, new Vector3(0f, E + H + 0.1f, 0f), outer * 2f, 0.1f, m.stoneDark);
-        Disc("Roof", tower, new Vector3(0f, E + H + 0.35f, 0f), outer * 2f + 0.6f, 0.15f, m.mossStone);
-        Disc("Trunk", tower, new Vector3(0f, (E - 0.2f) * 0.5f, 0f), outer * 2f, (E - 0.2f) * 0.5f, m.stone);
+        // Floor, ceiling, balcony floor and the trunk down to the ground.
+        Disc("Floor", tower, new Vector3(0f, E - 0.1f, 0f), Outer * 2f, 0.1f, m.stoneDark);
+        Disc("Ceiling", tower, new Vector3(0f, E + H + 0.1f, 0f), Outer * 2f, 0.1f, m.stoneDark);
+        Disc("BalconyFloor", tower, new Vector3(0f, RoofTop - 0.15f, 0f), Outer * 2f + 0.6f, 0.15f, m.stoneLight);
+        Disc("Trunk", tower, new Vector3(0f, (E - 0.2f) * 0.5f, 0f), Outer * 2f, (E - 0.2f) * 0.5f, m.stone);
 
-        // Bed
+        // --- Room ---
         var bed = new GameObject("Bed").transform;
         bed.SetParent(tower);
         Box("Bed_Frame", bed, new Vector3(0f, E + 0.25f, -1.5f), new Vector3(1.4f, 0.45f, 2.1f), m.wood);
@@ -277,113 +317,234 @@ public static class IntroSceneBuilder
         Box("Crate", tower, new Vector3(-2.1f, E + 0.25f, -1.8f), new Vector3(0.5f, 0.5f, 0.5f), m.woodDark);
         Box("Crate_Small", tower, new Vector3(-2.15f, E + 0.68f, -1.75f), new Vector3(0.35f, 0.36f, 0.35f), m.wood);
 
-        // Nature reclaiming the room
+        // Stairs inside the room, along the wall, up to a hatch in the ceiling.
+        roomStairs = new GameObject("RoomStairs").transform;
+        roomStairs.SetParent(tower);
+        const int roomSteps = 12;
+        float roomRise = (H - 0.35f) / roomSteps;
+        for (int i = 0; i < roomSteps; i++)
+        {
+            float yaw = 50f + i * 8.5f, top = roomRise * (i + 1);
+            var block = Box("Step_" + i, roomStairs, OnCircle(R - 0.5f, yaw, E + top * 0.5f), new Vector3(0.5f, top, 0.85f), m.stoneLight);
+            block.rotation = Quaternion.Euler(0f, yaw, 0f);
+            MakePose("Top_" + i, roomStairs, OnCircle(R - 0.55f, yaw, E + top), Quaternion.identity);
+        }
+        // Remove the stone blocks from the waypoint list: keep them under a separate parent.
+        var blocks = new GameObject("RoomStairBlocks").transform;
+        blocks.SetParent(tower);
+        for (int i = roomStairs.childCount - 1; i >= 0; i--)
+        {
+            var c = roomStairs.GetChild(i);
+            if (c.name.StartsWith("Step_")) c.SetParent(blocks, true);
+        }
+        var hatchInside = Box("HatchOpening", tower, OnCircle(R - 0.55f, 50f + (roomSteps - 1) * 8.5f, E + H - 0.02f), new Vector3(0.9f, 0.05f, 0.9f), m.dark);
+        hatchInside.rotation = Quaternion.Euler(0f, 50f + (roomSteps - 1) * 8.5f, 0f);
+
+        // Nature reclaiming the room (kept away from the stairs on the +X side)
         var nature = new GameObject("Overgrowth").transform;
         nature.SetParent(tower);
         for (int i = 0; i < 10; i++)
         {
-            float a = Rn(0f, 360f) * Mathf.Deg2Rad, d = Rn(2.3f, 3f);
-            var p = new Vector3(Mathf.Sin(a) * d, E + 0.006f, Mathf.Cos(a) * d);
-            Disc("Moss", nature, p, Rn(0.6f, 1.4f), 0.006f, m.moss);
+            float a = Rn(150f, 380f), d = Rn(2.3f, 3f);
+            Disc("Moss", nature, OnCircle(d, a, E + 0.006f), Rn(0.6f, 1.4f), 0.006f, m.moss);
         }
         for (int i = 0; i < 14; i++)
         {
-            // vines hanging from the ceiling along the walls
-            float a = Rn(0f, 360f), len = Rn(0.6f, 2.2f);
-            if (Mathf.Abs(Mathf.DeltaAngle(a, 0f)) < 20f) continue; // keep the window clear
-            var p = Quaternion.Euler(0f, a, 0f) * Vector3.forward * (R - 0.08f);
+            float a = Rn(0f, 360f), len = Rn(0.6f, 2f);
+            if (Mathf.Abs(Mathf.DeltaAngle(a, 0f)) < 20f) continue;              // keep the window clear
+            if (Mathf.DeltaAngle(40f, a) > 0f && Mathf.DeltaAngle(a, 155f) > 0f) continue; // and the stairs
+            var p = OnCircle(R - 0.08f, a, 0f);
             var vine = Box("Vine", nature, new Vector3(p.x, E + H - len * 0.5f, p.z), new Vector3(0.06f, len, 0.06f), m.leaf);
             vine.rotation = Quaternion.Euler(0f, a, Rn(-4f, 4f));
         }
         Prop("plant.fbx", nature, new Vector3(-2.4f, E, 1.6f), 30f, 1.6f);
-        Prop("plant.fbx", nature, new Vector3(2.4f, E, 1.5f), 200f, 1.4f);
-        Prop("plant.fbx", nature, new Vector3(2.2f, E, -1.9f), 120f, 1.2f);
+        Prop("plant.fbx", nature, new Vector3(-2.5f, E, -0.6f), 200f, 1.4f);
         Prop("flowers.fbx", nature, new Vector3(-0.48f, E + WinBottom + 0.04f, R + 0.1f), 0f, 0.5f);
         Prop("flowers-tall.fbx", nature, new Vector3(0.48f, E + WinBottom + 0.04f, R + 0.1f), 90f, 0.45f);
         Prop("mushrooms.fbx", nature, new Vector3(-1.6f, E, -2.6f), 40f, 0.6f);
-        Prop("mushrooms.fbx", nature, new Vector3(1.9f, E, 0.2f), 200f, 0.5f);
         Prop("stones.fbx", nature, new Vector3(-2.6f, E, 0.2f), 0f, 0.8f);
-        Prop("flowers.fbx", nature, new Vector3(2.7f, E, 0.8f), 70f, 0.7f);
+        Prop("flowers.fbx", nature, new Vector3(-2.7f, E, 0.8f), 70f, 0.7f);
 
-        // Outside: vines climbing the trunk, bushes at its foot, plants on the roof
+        // --- Balcony on top: low parapet with a gap to the outside stairs, open hatch ---
+        var balcony = new GameObject("Balcony").transform;
+        balcony.SetParent(tower);
+        float pr = Outer - 0.15f;
+        float pWidth = 2f * pr * Mathf.Tan(Mathf.PI / Sides) + 0.06f;
+        for (int i = 0; i < Sides; i++)
+        {
+            float yaw = i * 360f / Sides;
+            if (Mathf.Abs(Mathf.DeltaAngle(yaw, 90f)) < 1f) continue; // gap towards the stairs
+            var seg = Box("Parapet_" + i, balcony, OnCircle(pr, yaw, RoofTop + ParapetHeight * 0.5f), new Vector3(pWidth, ParapetHeight, 0.3f), i % 2 == 0 ? m.stoneLight : m.mossStone);
+            seg.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (i % 2 == 0) // a few taller merlons, away from where Abi looks out
+            {
+                if (Mathf.Abs(Mathf.DeltaAngle(yaw, 0f)) < 40f) continue;
+                var merlon = Box("Merlon_" + i, balcony, OnCircle(pr, yaw, RoofTop + ParapetHeight + 0.25f), new Vector3(0.6f, 0.5f, 0.32f), m.stoneLight);
+                merlon.rotation = Quaternion.Euler(0f, yaw, 0f);
+            }
+        }
+        var hatchPos = OnCircle(2.2f, 225f, RoofTop);
+        Box("HatchFrame", balcony, hatchPos + Vector3.up * 0.04f, new Vector3(1.05f, 0.08f, 1.05f), m.woodDark).rotation = Quaternion.Euler(0f, 45f, 0f);
+        Box("HatchHole", balcony, hatchPos + Vector3.up * 0.081f, new Vector3(0.85f, 0.01f, 0.85f), m.dark).rotation = Quaternion.Euler(0f, 45f, 0f);
+        var lid = new GameObject("HatchLid").transform;
+        lid.SetParent(balcony);
+        lid.SetPositionAndRotation(hatchPos + Quaternion.Euler(0f, 45f, 0f) * new Vector3(0f, 0.08f, -0.45f), Quaternion.Euler(-70f, 45f, 0f));
+        BoxLocal("Lid", lid, new Vector3(0f, 0f, 0.43f), new Vector3(0.85f, 0.06f, 0.86f), m.wood);
+        Prop("plant.fbx", balcony, OnCircle(2.6f, 300f, RoofTop), 10f, 1.3f);
+        Prop("flowers.fbx", balcony, OnCircle(2.8f, 160f, RoofTop), 80f, 0.9f);
+        Prop("mushrooms.fbx", balcony, OnCircle(2.4f, 260f, RoofTop), 0f, 0.6f);
+
+        // --- Spiral stairs outside, from the gap in the parapet down to the ground ---
+        var stairs = new GameObject("OutsideStairs").transform;
+        stairs.SetParent(tower);
+        descent = new GameObject("DescentPath").transform;
+        descent.SetParent(tower);
+        MakePose("0_Gap", descent, OnCircle(Outer - 0.35f, 90f, RoofTop), Quaternion.identity);
+
+        int steps = Mathf.CeilToInt(RoofTop / 0.3f);
+        float rise = RoofTop / steps;
+        for (int i = 0; i < steps; i++)
+        {
+            float yaw = 90f + i * 7.6f;
+            float top = RoofTop - (i + 1) * rise;
+            var step = Box("Step_" + i, stairs, OnCircle(StairR, yaw, top - 0.1f), new Vector3(0.62f, 0.2f, 1f), i % 4 == 0 ? m.mossStone : m.stone);
+            step.rotation = Quaternion.Euler(0f, yaw, 0f);
+            var corbel = Box("Corbel_" + i, stairs, OnCircle(Outer + 0.1f, yaw, top - 0.25f), new Vector3(0.45f, 0.35f, 0.4f), m.stoneDark);
+            corbel.rotation = Quaternion.Euler(0f, yaw, 0f);
+            MakePose((i + 1).ToString("00") + "_Step", descent, OnCircle(StairR, yaw, top), Quaternion.identity);
+        }
+
+        // Outside: vines climbing the trunk, bushes around its foot, a lantern by the door of the path
         for (int i = 0; i < 16; i++)
         {
             float a = Rn(0f, 360f), len = Rn(3f, 12f);
-            var p = Quaternion.Euler(0f, a, 0f) * Vector3.forward * (outer + 0.04f);
+            var p = OnCircle(Outer + 0.04f, a, 0f);
             var vine = Box("OuterVine", nature, new Vector3(p.x, Rn(len * 0.5f, E - len * 0.5f), p.z), new Vector3(0.18f, len, 0.06f), m.leaf);
             vine.rotation = Quaternion.Euler(0f, a, Rn(-6f, 6f));
         }
         for (int i = 0; i < 10; i++)
         {
-            float a = i * 36f * Mathf.Deg2Rad;
-            Prop("plant.fbx", nature, new Vector3(Mathf.Sin(a) * (outer + 0.6f), 0f, Mathf.Cos(a) * (outer + 0.6f)), Rn(0f, 360f), Rn(2.5f, 4f));
-        }
-        for (int i = 0; i < 5; i++)
-        {
-            float a = Rn(0f, 360f) * Mathf.Deg2Rad, d = Rn(0.5f, outer - 0.4f);
-            Prop("plant.fbx", nature, new Vector3(Mathf.Sin(a) * d, E + H + 0.5f, Mathf.Cos(a) * d), Rn(0f, 360f), Rn(1.5f, 2.5f));
+            float a = i * 36f;
+            if (Mathf.Abs(Mathf.DeltaAngle(a, 0f)) < 25f) continue; // keep the way to the path clear
+            Prop("plant.fbx", nature, OnCircle(Outer + 2.8f, a, 0f), Rn(0f, 360f), Rn(2.5f, 4f));
         }
     }
 
     // ---------------------------------------------------------------------
-    // The glade below, reclaimed by nature
+    // The landscape: meadow, forest, mountains and a mysterious path
     // ---------------------------------------------------------------------
 
-    static void BuildGlade(Mats m)
+    /// <summary>Builds the landscape and returns the waypoints of the first stretch of the path.</summary>
+    static Transform BuildLandscape(Mats m)
     {
-        var glade = new GameObject("Glade").transform;
-        var rnd = new System.Random(7);
+        var land = new GameObject("Landscape").transform;
+        var rnd = new System.Random(11);
         float Rn(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
-        Vector3 Around(Vector3 c, float r0, float r1)
+        float PathX(float z) => PathPoint(Mathf.Clamp01((z - 8f) / 175f)).x;
+
+        Box("Ground", land, new Vector3(0f, -0.5f, 0f), new Vector3(1200f, 1f, 1200f), m.grass);
+
+        // The path, from the foot of the tower into the forest
+        var path = new GameObject("Path").transform;
+        path.SetParent(land);
+        const int pathDiscs = 130;
+        for (int i = 0; i <= pathDiscs; i++)
         {
-            float a = Rn(0f, 360f) * Mathf.Deg2Rad, d = Rn(r0, r1);
-            return c + new Vector3(Mathf.Sin(a) * d, 0f, Mathf.Cos(a) * d);
+            float t = (float)i / pathDiscs;
+            Disc("Dirt", path, PathPoint(t) + Vector3.up * 0.012f, Rn(2f, 2.5f), 0.012f, m.dirt);
+            if (i % 4 == 0)
+            {
+                float t2 = Mathf.Min(1f, t + 0.005f);
+                var dir = Flat(PathPoint(t2) - PathPoint(t)).normalized;
+                var sideways = new Vector3(dir.z, 0f, -dir.x) * ((i / 4) % 2 == 0 ? 1.6f : -1.6f);
+                Prop("stones.fbx", path, PathPoint(t) + sideways, Rn(0f, 360f), Rn(0.5f, 0.9f));
+            }
         }
 
-        Box("Ground", glade, new Vector3(0f, -0.5f, 0f), new Vector3(1000f, 1f, 1000f), m.grass);
-        Disc("Clearing", glade, GladeCenter + Vector3.up * 0.01f, 38f, 0.01f, m.grassLight);
-        var pond = Disc("Pond", glade, GladeCenter + new Vector3(7f, 0.03f, 6f), 10f, 0.02f, m.water);
-        pond.localScale = new Vector3(10f, 0.02f, 7f);
-
-        // Flowers everywhere in the clearing
-        var flowers = new GameObject("Flowers").transform;
-        flowers.SetParent(glade);
+        // Meadow around the tower
+        var meadow = new GameObject("Meadow").transform;
+        meadow.SetParent(land);
         string[] small = { "flowers.fbx", "flowers-tall.fbx", "flowers.fbx", "mushrooms.fbx" };
-        for (int i = 0; i < 60; i++)
-            Prop(small[i % small.Length], flowers, Around(GladeCenter, 0f, 17f), Rn(0f, 360f), Rn(1.2f, 2.4f));
-
-        // Ruins at the edge of the clearing: broken, tilted, mossy columns
-        var ruins = new GameObject("Ruins").transform;
-        ruins.SetParent(glade);
-        for (int i = 0; i < 7; i++)
-        {
-            float a = (i * 51f + Rn(-10f, 10f)) * Mathf.Deg2Rad, d = Rn(13f, 19f);
-            var basePos = GladeCenter + new Vector3(Mathf.Sin(a) * d, -0.3f, Mathf.Cos(a) * d);
-            float height = Rn(2.5f, 8f), width = Rn(1.1f, 1.7f);
-            var col = Column("Column_" + i, ruins, basePos, width, height, i % 2 == 0 ? m.stone : m.mossStone);
-            col.rotation = Quaternion.Euler(Rn(-14f, 14f), Rn(0f, 360f), Rn(-14f, 14f));
-            Prop("plant.fbx", ruins, col.TransformPoint(new Vector3(0f, 1f, 0f)), Rn(0f, 360f), width * 1.2f);
-        }
-        ArchAt(ruins, GladeCenter + new Vector3(-9f, 0f, 12f), 6f, 6.5f, m);
-        for (int i = 0; i < 9; i++)
-            Prop(i % 2 == 0 ? "rocks.fbx" : "stones.fbx", ruins, Around(GladeCenter, 10f, 22f), Rn(0f, 360f), Rn(2f, 5f));
-
-        // A ring of trees around the clearing, and a forest all around the tower
-        var trees = new GameObject("Trees").transform;
-        trees.SetParent(glade);
         for (int i = 0; i < 45; i++)
-            Prop(i % 4 == 0 ? "tree-pine.fbx" : "tree.fbx", trees, Around(GladeCenter, 21f, 75f), Rn(0f, 360f), Rn(7f, 13f));
-        for (int i = 0; i < 30; i++)
         {
-            var p = Around(Vector3.zero, 9f, 60f);
-            if ((p - GladeCenter).magnitude < 21f) continue;
-            Prop("tree.fbx", trees, p, Rn(0f, 360f), Rn(7f, 12f));
+            var p = OnCircle(Rn(7f, 24f), Rn(0f, 360f), 0f);
+            if (p.z > 6f && Mathf.Abs(p.x - PathX(p.z)) < 1.8f) continue;
+            Prop(small[i % small.Length], meadow, p, Rn(0f, 360f), Rn(0.9f, 1.8f));
         }
 
-        // Red butterflies: a big swarm over the glade and a few by the window
+        // Forest: dense in front of the tower, around the path; sparser all around
+        var forest = new GameObject("Forest").transform;
+        forest.SetParent(land);
+        for (int i = 0; i < 320; i++)
+        {
+            var p = new Vector3(Rn(-170f, 170f), 0f, Rn(22f, 215f));
+            if (Mathf.Abs(p.x - PathX(p.z)) < 5.5f) continue;
+            if (p.magnitude < 24f) continue;
+            Prop(i % 4 == 0 ? "tree-pine.fbx" : "tree.fbx", forest, p, Rn(0f, 360f), Rn(7f, 13f));
+        }
+        for (int i = 0; i < 90; i++)
+        {
+            var p = OnCircle(Rn(26f, 160f), Rn(0f, 360f), 0f);
+            if (p.z > 22f && Mathf.Abs(p.x) < 170f) continue;
+            Prop(i % 3 == 0 ? "tree-pine.fbx" : "tree.fbx", forest, p, Rn(0f, 360f), Rn(7f, 12f));
+        }
+
+        // Ruins along the path
+        var ruins = new GameObject("Ruins").transform;
+        ruins.SetParent(land);
+        for (int i = 0; i < 6; i++)
+        {
+            float t = 0.25f + i * 0.1f;
+            var dir = Flat(PathPoint(t + 0.01f) - PathPoint(t)).normalized;
+            var p = PathPoint(t) + new Vector3(dir.z, 0f, -dir.x) * (i % 2 == 0 ? 4.2f : -4.2f) + Vector3.down * 0.3f;
+            var col = Column("Column_" + i, ruins, p, Rn(1f, 1.5f), Rn(2.5f, 6f), i % 2 == 0 ? m.stone : m.mossStone);
+            col.rotation = Quaternion.Euler(Rn(-12f, 12f), Rn(0f, 360f), Rn(-12f, 12f));
+            Prop("plant.fbx", ruins, col.TransformPoint(new Vector3(0f, 1f, 0f)), Rn(0f, 360f), 1.6f);
+        }
+
+        // The mysterious end of the path: an old arch, a soft light and floating glowing motes
+        var mystery = new GameObject("Mystery").transform;
+        mystery.SetParent(land);
+        var archPos = PathPoint(0.93f);
+        var archDir = Flat(PathPoint(0.94f) - archPos);
+        ArchAt(mystery, archPos, 5.5f, 6.5f, m, Quaternion.LookRotation(archDir).eulerAngles.y);
+        var glow = new GameObject("PathLight").AddComponent<Light>();
+        glow.transform.SetParent(mystery);
+        glow.transform.position = PathPoint(0.97f) + Vector3.up * 3f;
+        glow.type = LightType.Point;
+        glow.color = new Color(0.55f, 0.95f, 1f);
+        glow.range = 30f;
+        glow.intensity = 12f;
+        for (int i = 0; i < 10; i++)
+        {
+            var p = PathPoint(Rn(0.72f, 0.98f)) + new Vector3(Rn(-2.5f, 2.5f), Rn(1f, 3.2f), Rn(-2f, 2f));
+            Part("Mote", mystery, PrimitiveType.Sphere, Vector3.zero, Vector3.one * Rn(0.2f, 0.35f), m.glow).position = p;
+        }
+
+        // Mountains: misty silhouettes behind the forest, with snowy tops
+        var mountains = new GameObject("Mountains").transform;
+        mountains.SetParent(land);
+        for (int i = 0; i < 15; i++)
+        {
+            bool ahead = i < 10;
+            float yaw = ahead ? Rn(-65f, 65f) : Rn(100f, 260f);
+            float dist = Rn(230f, 330f), w = Rn(110f, 200f), h = Rn(70f, 140f);
+            var p = OnCircle(dist, yaw, 0f);
+            Part("Mountain", mountains, PrimitiveType.Sphere, Vector3.zero, new Vector3(w, h * 2f, w * Rn(0.7f, 1f)), m.mountain).position = p;
+            Part("Snow", mountains, PrimitiveType.Sphere, Vector3.zero, new Vector3(w * 0.32f, h * 0.45f, w * 0.3f), m.snow).position = p + Vector3.up * (h * 0.84f);
+        }
+
+        // Red butterflies near the tower and over the meadow
         var red = Unlit("ButterflyRed", new Color(0.92f, 0.12f, 0.1f));
-        Swarm("Butterflies_Glade", glade, GladeCenter, red, 24, 9f, 1.6f, 0.45f);
-        Swarm("Butterflies_Window", glade, new Vector3(0f, E - 1.2f, 6.5f), red, 6, 2.5f, 1.2f, 0.22f);
+        Swarm("Butterflies_Meadow", land, new Vector3(0f, 0f, 16f), red, 16, 8f, 1.6f, 0.3f);
+        Swarm("Butterflies_Balcony", land, new Vector3(0f, RoofTop - 1f, 7f), red, 6, 3f, 1.2f, 0.22f);
+
+        // Waypoints for the first stretch of the path, walked at the end
+        var walk = new GameObject("PathWalk").transform;
+        walk.SetParent(land);
+        for (int i = 0; i <= 4; i++)
+            MakePose("Walk_" + i, walk, PathPoint(i * 0.02f), Quaternion.identity);
+        return walk;
     }
 
     static void Swarm(string name, Transform parent, Vector3 center, Material mat, int count, float radius, float height, float size)
@@ -399,21 +560,21 @@ public static class IntroSceneBuilder
         b.wingSize = size;
     }
 
-    static void ArchAt(Transform parent, Vector3 center, float span, float height, Mats m)
+    static void ArchAt(Transform parent, Vector3 center, float span, float height, Mats m, float yaw)
     {
         var arch = new GameObject("Arch").transform;
         arch.SetParent(parent);
-        arch.SetPositionAndRotation(center, Quaternion.Euler(0f, 25f, 0f));
+        arch.SetPositionAndRotation(center, Quaternion.Euler(0f, yaw, 0f));
         const float w = 1.4f;
-        var l = Column("Pillar_L", arch, Vector3.zero, w, height, m.stone);
+        var l = Column("Pillar_L", arch, Vector3.zero, w, height, m.mossStone);
         l.localPosition = new Vector3(-span * 0.5f, height * 0.5f, 0f);
-        var r = Column("Pillar_R", arch, Vector3.zero, w, height * 0.7f, m.mossStone); // broken one
-        r.localPosition = new Vector3(span * 0.5f, height * 0.35f, 0f);
-        var lintel = Box("Lintel", arch, Vector3.zero, new Vector3(span * 0.75f, w * 0.7f, w), m.stone);
-        lintel.localPosition = new Vector3(-span * 0.15f, height + w * 0.3f, 0f);
-        lintel.localRotation = Quaternion.Euler(0f, 0f, -5f);
-        Prop("plant.fbx", arch, arch.TransformPoint(new Vector3(-span * 0.4f, height + w * 0.65f, 0f)), 0f, 2.2f);
-        Prop("flowers-tall.fbx", arch, arch.TransformPoint(new Vector3(span * 0.5f, height * 0.7f, 0f)), 0f, 1.6f);
+        var r = Column("Pillar_R", arch, Vector3.zero, w, height * 0.85f, m.stone);
+        r.localPosition = new Vector3(span * 0.5f, height * 0.425f, 0f);
+        var lintel = Box("Lintel", arch, Vector3.zero, new Vector3(span + w, w * 0.7f, w), m.stone);
+        lintel.localPosition = new Vector3(0f, height + w * 0.2f, 0f);
+        lintel.localRotation = Quaternion.Euler(0f, 0f, -4f);
+        Prop("plant.fbx", arch, arch.TransformPoint(new Vector3(-span * 0.35f, height + w * 0.6f, 0f)), 0f, 2.2f);
+        Prop("flowers-tall.fbx", arch, arch.TransformPoint(new Vector3(span * 0.5f, height * 0.85f, 0f)), 0f, 1.4f);
     }
 
     // ---------------------------------------------------------------------
@@ -550,6 +711,62 @@ public static class IntroSceneBuilder
         return go;
     }
 
+    /// <summary>The moving shots that follow Abi's gaze over the landscape, played by a TrailerDirector.</summary>
+    static TrailerDirector BuildGaze(Transform parent)
+    {
+        var go = new GameObject("GazeDirector");
+        go.transform.SetParent(parent);
+        var director = go.AddComponent<TrailerDirector>();
+
+        var cam = new GameObject("GazeCam");
+        cam.transform.SetParent(go.transform);
+        cam.AddComponent<CinemachineCamera>();
+        cam.SetActive(false);
+        director.trailerCamera = cam;
+
+        var shots = new GameObject("Shots").transform;
+        shots.SetParent(go.transform);
+        Vector3 up(float y) => Vector3.up * y;
+        director.shots = new[]
+        {
+            // Out from the balcony, gliding down towards the forest along the path
+            GazeShot(shots, "1_ToTheForest", new Vector3(0f, 17f, 13f), PathPoint(0.22f) + up(1f),
+                PathPoint(0.2f) + up(8f), PathPoint(0.42f) + up(2f), 4.5f),
+            // Low along the path, between the trees
+            GazeShot(shots, "2_ThroughTheTrees", PathPoint(0.3f) + up(3.2f), PathPoint(0.44f) + up(2.5f),
+                PathPoint(0.55f) + up(3.2f), PathPoint(0.7f) + up(2.5f), 4.5f),
+            // The path vanishes into the mist, then we rise to the mountains
+            GazeShot(shots, "3_TheMountains", PathPoint(0.62f) + up(4f), PathPoint(0.95f) + up(3f),
+                PathPoint(0.55f) + new Vector3(0f, 32f, -14f), new Vector3(0f, 50f, 300f), 5f),
+        };
+
+        // Minimal UI: just the dip to black between shots
+        var canvasGo = new GameObject("GazeUI", typeof(RectTransform));
+        canvasGo.transform.SetParent(go.transform);
+        var canvas = canvasGo.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 5; // below the Intro UI
+        canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        director.canvasGroup = canvasGo.AddComponent<CanvasGroup>();
+        director.canvasGroup.blocksRaycasts = false;
+        director.canvasGroup.alpha = 0f;
+        var dip = MakeRect("Dip", canvasGo.transform, Vector2.zero, Vector2.one);
+        Fill(dip, Color.black);
+        director.dip = dip.gameObject.AddComponent<CanvasGroup>();
+        director.dip.alpha = 0f;
+        director.dipTime = 0.3f;
+        return director;
+    }
+
+    static TrailerDirector.Shot GazeShot(Transform parent, string name, Vector3 fromPos, Vector3 fromLook, Vector3 toPos, Vector3 toLook, float duration)
+    {
+        var root = new GameObject("Gaze_" + name).transform;
+        root.SetParent(parent);
+        var from = MakePose("From", root, fromPos, Quaternion.LookRotation(fromLook - fromPos));
+        var to = MakePose("To", root, toPos, Quaternion.LookRotation(toLook - toPos));
+        return new TrailerDirector.Shot { from = from, to = to, duration = duration, title = "" };
+    }
+
     static void BuildVolume()
     {
         string path = OutFolder + "/IntroVolumeProfile.asset";
@@ -648,9 +865,21 @@ public static class IntroSceneBuilder
         var title = MakeRect("Title", canvasGo.transform, Vector2.zero, Vector2.one);
         seq.titleGroup = title.gameObject.AddComponent<CanvasGroup>();
         seq.titleGroup.alpha = 0f;
-        var titleText = Label(MakeRect("Name", title, new Vector2(0f, 0.42f), new Vector2(1f, 0.62f)),
-            "ABI.change", 140f, TextAlignmentOptions.Center, new Color(0.95f, 0.85f, 0.6f), font);
-        titleText.fontStyle = FontStyles.Bold;
+
+        // Closing line, in two parts, then the logo
+        var q1 = MakeRect("Quote_1", title, new Vector2(0.08f, 0.53f), new Vector2(0.92f, 0.66f));
+        seq.quoteLine1 = q1.gameObject.AddComponent<CanvasGroup>();
+        Label(q1, "Beyond the mist, a world is waiting to be discovered.", 56f, TextAlignmentOptions.Center, new Color(0.96f, 0.93f, 0.85f), font);
+        var q2 = MakeRect("Quote_2", title, new Vector2(0.08f, 0.38f), new Vector2(0.92f, 0.5f));
+        seq.quoteLine2 = q2.gameObject.AddComponent<CanvasGroup>();
+        Label(q2, "Every journey begins with a single step.", 50f, TextAlignmentOptions.Center, new Color(0.93f, 0.8f, 0.55f), font);
+        var logo = MakeRect("Logo", title, new Vector2(0f, 0.42f), new Vector2(1f, 0.62f));
+        seq.logoGroup = logo.gameObject.AddComponent<CanvasGroup>();
+        var logoText = Label(logo, "ABI.change", 140f, TextAlignmentOptions.Center, new Color(0.95f, 0.85f, 0.6f), font);
+        logoText.fontStyle = FontStyles.Bold;
+        seq.quoteLine1.alpha = 0f;
+        seq.quoteLine2.alpha = 0f;
+        seq.logoGroup.alpha = 0f;
     }
 
     static void Fill(RectTransform rt, Color color)
@@ -709,6 +938,11 @@ public static class IntroSceneBuilder
         public readonly Material grass = Lit("Grass", new Color(0.33f, 0.55f, 0.24f));
         public readonly Material grassLight = Lit("GrassLight", new Color(0.46f, 0.66f, 0.3f));
         public readonly Material water = Lit("Water", new Color(0.3f, 0.55f, 0.62f), 0.85f);
+        public readonly Material dirt = Lit("Dirt", new Color(0.56f, 0.45f, 0.32f));
+        public readonly Material dark = Lit("Dark", new Color(0.05f, 0.04f, 0.04f));
+        public readonly Material mountain = Lit("Mountain", new Color(0.47f, 0.52f, 0.58f));
+        public readonly Material snow = Lit("Snow", new Color(0.93f, 0.95f, 0.97f), 0.3f);
+        public readonly Material glow = Unlit("Glow", new Color(1.6f, 3f, 3f)); // HDR, so bloom picks it up
 
         // Mascot
         public readonly Material white = Lit("MascotWhite", new Color(0.97f, 0.96f, 0.94f), 0.3f);

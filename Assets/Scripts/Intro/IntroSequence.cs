@@ -8,13 +8,17 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Opening sequence for the ABI.change pitch demo.
-/// Inside a sunlit, overgrown stone tower the mascot wakes up, walks to the window,
-/// takes a spyglass from its pocket and looks down at a glade reclaimed by nature,
-/// then turns to the player and speaks in a visual novel dialogue box.
 ///
-/// Poses are empty Transforms in the scene and every timing is a field, so the whole
-/// sequence can be tuned from the Inspector. Camera shots are CinemachineCameras:
-/// activating one makes the CinemachineBrain blend to it.
+/// 1. The tower, alone in a misty landscape.
+/// 2. Abi wakes up in its room and climbs the stairs to the balcony on top of the tower.
+/// 3. Abi takes the spyglass and looks at the landscape.
+/// 4. The camera follows its gaze: forests, mountains and a mysterious path.
+/// 5. Abi decides to leave, walks down the tower and reaches the first path.
+/// 6. Closing line and logo.
+///
+/// Poses and paths are empty Transforms in the scene and every timing is a field,
+/// so the whole sequence can be tuned from the Inspector. Camera shots are
+/// CinemachineCameras: activating one makes the CinemachineBrain blend to it.
 /// </summary>
 [AddComponentMenu("ABI/Intro Sequence")]
 public class IntroSequence : MonoBehaviour
@@ -24,7 +28,18 @@ public class IntroSequence : MonoBehaviour
     public Transform mascot;
     public Transform poseLying;
     public Transform poseStanding;
-    public Transform poseWindow;
+    [Tooltip("Where Abi stands before climbing the room stairs.")]
+    public Transform stairsFoot;
+    [Tooltip("Children = top of each step of the stairs inside the room, bottom to top.")]
+    public Transform roomStairs;
+    [Tooltip("Where Abi appears on the balcony, out of the hatch.")]
+    public Transform poseHatch;
+    [Tooltip("At the parapet, looking at the landscape.")]
+    public Transform poseParapet;
+    [Tooltip("Children = the way down: the gap in the parapet, then every step of the outside stairs.")]
+    public Transform descentPath;
+    [Tooltip("Children = the first stretch of the path, walked at the end.")]
+    public Transform pathWalk;
 
     [Header("Spyglass (children of the mascot)")]
     public Transform spyglass;
@@ -33,10 +48,16 @@ public class IntroSequence : MonoBehaviour
 
     [Header("Camera shots (CinemachineCamera GameObjects)")]
     public CinemachineBrain brain;
+    public GameObject camEstablish;
     public GameObject camBed;
-    public GameObject camWindow;
-    public GameObject camSpyglass;
-    public GameObject camFront;
+    public GameObject camHatch;
+    public GameObject camOverShoulder;
+    public GameObject camBalconyFront;
+    public GameObject camDescentWide;
+    public GameObject camDescentLow;
+    public GameObject camPath;
+    [Tooltip("Moving shots that follow Abi's gaze over the landscape.")]
+    public TrailerDirector gazeDirector;
 
     [Header("UI")]
     public CanvasGroup fade;
@@ -49,44 +70,55 @@ public class IntroSequence : MonoBehaviour
     public TMP_Text bodyText;
     public TMP_Text hintText;
     public CanvasGroup titleGroup;
+    public CanvasGroup quoteLine1;
+    public CanvasGroup quoteLine2;
+    public CanvasGroup logoGroup;
 
-    [Header("Dialogue")]
-    [Tooltip("Leave empty to hide the name tag.")]
+    [Header("Optional dialogue (shown when Abi decides to leave; empty = skipped)")]
     public string speakerName = "";
     [TextArea(2, 5)]
-    public string[] lines =
-    {
-        "I've been up here so long... help me get down!"
-    };
+    public string[] lines = new string[0];
     [Tooltip("Seconds per character for the typewriter effect.")]
     public float charDelay = 0.04f;
 
     [Header("Timings (seconds)")]
-    public float fadeInTime = 2f;
-    public float sleepTime = 2f;
+    public float fadeInTime = 2.5f;
+    public float establishHoldTime = 3.5f;
+    public float sleepTime = 1.5f;
     public float wakeUpTime = 0.8f;
     public float lookAroundTime = 1.4f;
-    public int walkSteps = 7;
+    public int walkSteps = 6;
     public float stepTime = 0.3f;
     public float stepHeight = 0.1f;
+    [Tooltip("Time per stair step when climbing or going down.")]
+    public float stairStepTime = 0.16f;
+    [Tooltip("How many room steps Abi climbs on screen before the cut to the balcony.")]
+    public int roomStepsShown = 5;
+    [Tooltip("How many outside steps are shown in the wide shot before jumping to the bottom.")]
+    public int descentStepsWide = 22;
+    [Tooltip("How many steps before the bottom the low shot starts.")]
+    public int descentStepsLow = 14;
     [Tooltip("Must match the Default Blend time on the CinemachineBrain.")]
     public float cameraBlendTime = 2.5f;
     public float takeSpyglassTime = 0.8f;
-    public float spyglassViewTime = 3.5f;
-    public float spyglassPanDegrees = 14f;
-    public float turnTime = 0.7f;
-    public float titleFadeTime = 1.5f;
-
-    [Header("World trailer (seen through the spyglass)")]
-    [Tooltip("Scene built by ABI > Build Trailer Scene. Leave empty to skip the trailer.")]
-    public string trailerScene = "Trailer_World";
+    [Tooltip("How long the round spyglass view stays before zooming to full screen.")]
+    public float spyglassCircleTime = 1.3f;
     public float spyglassZoomTime = 0.9f;
     public float spyglassZoomScale = 3.6f;
+    public float pathWalkTime = 5f;
 
     [Header("Gentle camera push (metres forward)")]
-    public float bedPush = 0.5f;
-    public float frontPush = 0.5f;
-    public float frontPushTime = 9f;
+    public float establishPush = 12f;
+    public float bedPush = 0.4f;
+    public float pathPush = 2f;
+
+    [Header("Closing")]
+    public float quoteFadeTime = 1.2f;
+    public float quoteHoldTime = 2.5f;
+
+    [Header("World trailer (optional, after the gaze)")]
+    [Tooltip("Scene built by ABI > Build Trailer Scene. Leave empty to skip it.")]
+    public string trailerScene = "";
 
     Vector3 _baseScale;
     bool _talking;
@@ -96,7 +128,7 @@ public class IntroSequence : MonoBehaviour
     {
         _baseScale = mascot.localScale;
 
-        SetShot(camBed);
+        SetShot(camEstablish);
         mascot.SetPositionAndRotation(poseLying.position, poseLying.rotation);
         PutSpyglassAway();
 
@@ -105,13 +137,129 @@ public class IntroSequence : MonoBehaviour
         SetAlpha(spyglassOverlay, 0f);
         SetAlpha(dialogueGroup, 0f);
         SetAlpha(titleGroup, 0f);
+        SetAlpha(quoteLine1, 0f);
+        SetAlpha(quoteLine2, 0f);
+        SetAlpha(logoGroup, 0f);
         if (hintText != null) hintText.enabled = false;
 
         StartCoroutine(LoadTrailer());
         StartCoroutine(Run());
     }
 
-    /// <summary>Loads the trailer scene in the background, far away from the tower.</summary>
+    IEnumerator Run()
+    {
+        // 1. The tower, alone in the mist.
+        StartCoroutine(Push(camEstablish, establishPush, fadeInTime + establishHoldTime + 0.6f));
+        yield return Fade(fade, 1f, 0f, fadeInTime);
+        yield return new WaitForSeconds(establishHoldTime);
+        yield return Fade(fade, 0f, 1f, 0.6f);
+
+        // 2. Inside: Abi wakes up, seen from behind.
+        yield return CutTo(camBed);
+        StartCoroutine(Push(camBed, bedPush, 0.8f + sleepTime + wakeUpTime + lookAroundTime + 3f));
+        StartCoroutine(Breathe(sleepTime + 0.8f));
+        yield return Fade(fade, 1f, 0f, 0.8f);
+        yield return new WaitForSeconds(sleepTime);
+
+        yield return Squash(0.15f);
+        yield return MoveTo(poseStanding.position, poseStanding.rotation, wakeUpTime, 0.5f);
+        yield return LookAround();
+
+        // ...hops off the bed and walks to the stairs that lead up to the balcony.
+        Vector3 floor = new Vector3(poseStanding.position.x, stairsFoot.position.y, poseStanding.position.z + 1.3f);
+        yield return MoveTo(floor, FacingTo(floor, stairsFoot.position), 0.45f, 0.4f);
+        yield return Squash(0.1f);
+        yield return WalkTo(stairsFoot.position, walkSteps);
+        yield return FollowPath(roomStairs, 0, roomStepsShown);
+        yield return Fade(fade, 0f, 1f, 0.4f);
+
+        // 3. On the balcony: out of the hatch, to the parapet, spyglass.
+        mascot.SetPositionAndRotation(poseHatch.position - Vector3.up * 0.7f, poseHatch.rotation); // still inside the hatch
+        yield return CutTo(camHatch);
+        yield return Fade(fade, 1f, 0f, 0.5f);
+        yield return MoveTo(poseHatch.position, poseHatch.rotation, 0.35f, 0.3f); // pops out
+        yield return WalkTo(poseParapet.position, walkSteps);
+        yield return Rotate(mascot.rotation, poseParapet.rotation, 0.3f);
+
+        SetShot(camOverShoulder);
+        yield return new WaitForSeconds(cameraBlendTime * 0.7f);
+        yield return TakeSpyglass();
+        yield return new WaitForSeconds(0.4f);
+
+        // 4. Through the spyglass, the camera follows Abi's gaze over the landscape.
+        yield return Fade(fade, 0f, 1f, 0.25f);
+        if (gazeDirector != null)
+        {
+            yield return WithCut(() => { SetShot(null); gazeDirector.Begin(); });
+            SetAlpha(spyglassOverlay, 1f);
+            yield return Fade(fade, 1f, 0f, 0.3f);
+            StartCoroutine(ZoomSpyglassAfter(spyglassCircleTime));
+            yield return gazeDirector.Play();
+            if (_trailer != null)
+            {
+                yield return Fade(fade, 0f, 1f, 0.4f);
+                gazeDirector.Stop();
+                yield return WithCut(() => _trailer.Begin());
+                yield return Fade(fade, 1f, 0f, 0.4f);
+                yield return _trailer.Play();
+            }
+            yield return Fade(fade, 0f, 1f, 0.6f);
+            gazeDirector.Stop();
+            if (_trailer != null) _trailer.Stop();
+        }
+        ResetSpyglassOverlay();
+        PutSpyglassAway();
+
+        // 5. Abi decides to leave.
+        yield return CutTo(camBalconyFront);
+        yield return Fade(fade, 1f, 0f, 0.5f);
+        yield return new WaitForSeconds(0.4f);
+        yield return Squash(0.15f);
+        yield return MoveTo(mascot.position, mascot.rotation, 0.35f, 0.25f); // determined little hop
+        yield return Squash(0.12f);
+        if (lines != null && lines.Length > 0) yield return Dialogue();
+        yield return new WaitForSeconds(0.3f);
+
+        // ...walks to the gap in the parapet and down the outside stairs.
+        var top = descentPath.GetChild(0).position;
+        yield return Rotate(mascot.rotation, FacingTo(mascot.position, top), 0.35f);
+        yield return WalkTo(top, 4);
+
+        yield return CutTo(camDescentWide);
+        int steps = descentPath.childCount;
+        int wideEnd = Mathf.Clamp(descentStepsWide, 1, steps);
+        yield return FollowPath(descentPath, 1, wideEnd);
+        yield return Fade(fade, 0f, 1f, 0.35f);
+
+        int lowStart = Mathf.Clamp(steps - descentStepsLow, wideEnd, steps - 1);
+        var low = descentPath.GetChild(lowStart);
+        var next = descentPath.GetChild(Mathf.Min(lowStart + 1, steps - 1));
+        mascot.SetPositionAndRotation(low.position, FacingTo(low.position, next.position));
+        yield return CutTo(camDescentLow);
+        yield return Fade(fade, 1f, 0f, 0.35f);
+        yield return FollowPath(descentPath, lowStart + 1, steps);
+        yield return Squash(0.1f);
+        yield return WalkTo(pathWalk.GetChild(0).position, walkSteps);
+
+        // ...and sets off along the path into the mist.
+        yield return CutTo(camPath);
+        StartCoroutine(Push(camPath, pathPush, pathWalkTime + 1.5f));
+        StartCoroutine(FollowPathTimed(pathWalk, pathWalkTime));
+        yield return new WaitForSeconds(pathWalkTime - 1.5f);
+        yield return Fade(fade, 0f, 1f, 1.5f);
+
+        // 6. Closing line and logo.
+        SetAlpha(titleGroup, 1f);
+        yield return Fade(quoteLine1, 0f, 1f, quoteFadeTime);
+        yield return new WaitForSeconds(quoteHoldTime * 0.6f);
+        yield return Fade(quoteLine2, 0f, 1f, quoteFadeTime);
+        yield return new WaitForSeconds(quoteHoldTime);
+        StartCoroutine(Fade(quoteLine1, 1f, 0f, quoteFadeTime));
+        yield return Fade(quoteLine2, 1f, 0f, quoteFadeTime);
+        yield return Fade(logoGroup, 0f, 1f, quoteFadeTime * 1.3f);
+    }
+
+    /// <summary>Loads the optional world trailer scene in the background.</summary>
     IEnumerator LoadTrailer()
     {
         if (string.IsNullOrEmpty(trailerScene)) yield break;
@@ -122,72 +270,12 @@ public class IntroSequence : MonoBehaviour
         }
         var op = SceneManager.LoadSceneAsync(trailerScene, LoadSceneMode.Additive);
         while (op != null && !op.isDone) yield return null;
-        _trailer = Object.FindAnyObjectByType<TrailerDirector>();
-    }
-
-    IEnumerator Run()
-    {
-        // 1. Fade in on the sleeping mascot, seen from behind, with a slow push in.
-        StartCoroutine(Push(camBed, bedPush, fadeInTime + sleepTime + wakeUpTime + lookAroundTime + 2f));
-        StartCoroutine(Breathe(sleepTime + fadeInTime));
-        yield return Fade(fade, 1f, 0f, fadeInTime);
-        yield return new WaitForSeconds(sleepTime);
-
-        // 2. Wake up: from lying on the bed to standing on it, then look around.
-        yield return Squash(0.15f);
-        yield return MoveTo(poseStanding.position, poseStanding.rotation, wakeUpTime, 0.5f);
-        yield return LookAround();
-
-        // 3. Hop off the bed and waddle to the window, back to the camera.
-        Vector3 floor = new Vector3(poseStanding.position.x, poseWindow.position.y, poseStanding.position.z + 1.3f);
-        yield return MoveTo(floor, poseWindow.rotation, 0.45f, 0.4f);
-        yield return Squash(0.1f);
-        yield return Walk(poseWindow.position, poseWindow.rotation);
-
-        // 4. Over the shoulder: take the spyglass out of the pocket.
-        SetShot(camWindow);
-        yield return new WaitForSeconds(cameraBlendTime * 0.6f);
-        yield return TakeSpyglass();
-        yield return new WaitForSeconds(0.4f);
-
-        // 5. Through the spyglass: the glade, butterflies, a slow pan.
-        yield return Fade(fade, 0f, 1f, 0.25f);
-        yield return CutTo(camSpyglass);
-        SetAlpha(spyglassOverlay, 1f);
-        StartCoroutine(Pan(camSpyglass, spyglassPanDegrees, spyglassViewTime + 0.5f));
-        yield return Fade(fade, 1f, 0f, 0.4f);
-        yield return new WaitForSeconds(spyglassViewTime);
-
-        // 6. The circle zooms to full screen and the world trailer plays.
-        yield return Fade(fade, 0f, 1f, 0.25f);
-        if (_trailer != null)
+        var loaded = SceneManager.GetSceneByName(trailerScene);
+        foreach (var root in loaded.GetRootGameObjects())
         {
-            yield return WithCut(() => { SetShot(null); _trailer.Begin(); });
-            yield return Fade(fade, 1f, 0f, 0.3f);
-            StartCoroutine(ZoomSpyglass());
-            yield return _trailer.Play();
-            yield return Fade(fade, 0f, 1f, 0.6f);
-            _trailer.Stop();
+            var d = root.GetComponentInChildren<TrailerDirector>(true);
+            if (d != null) { _trailer = d; break; }
         }
-        ResetSpyglassOverlay();
-
-        // 7. Back inside, facing the mascot, which lowers the spyglass and turns around.
-        PutSpyglassAway();
-        yield return CutTo(camFront);
-        StartCoroutine(Push(camFront, frontPush, frontPushTime));
-        yield return Fade(fade, 1f, 0f, 0.4f);
-        yield return new WaitForSeconds(0.4f);
-        Quaternion facePlayer = poseWindow.rotation * Quaternion.Euler(0f, 180f, 0f);
-        yield return MoveTo(poseWindow.position, facePlayer, turnTime, 0.2f);
-        yield return Squash(0.12f);
-        yield return new WaitForSeconds(0.3f);
-
-        // 8. Visual novel dialogue.
-        yield return Dialogue();
-
-        // 9. Title card.
-        yield return Fade(fade, 0f, 1f, titleFadeTime);
-        yield return Fade(titleGroup, 0f, 1f, titleFadeTime);
     }
 
     // ---------- Dialogue ----------
@@ -295,6 +383,28 @@ public class IntroSequence : MonoBehaviour
         yield return Squash(0.1f);
     }
 
+    /// <summary>The spyglass circle stays for a moment, then grows until it fills the screen.</summary>
+    IEnumerator ZoomSpyglassAfter(float delay)
+    {
+        if (spyglassOverlay == null) yield break;
+        yield return new WaitForSeconds(delay);
+        var rt = (RectTransform)spyglassOverlay.transform;
+        for (float t = 0f; t < spyglassZoomTime; t += Time.deltaTime)
+        {
+            float k = t / spyglassZoomTime;
+            rt.localScale = Vector3.one * Mathf.Lerp(1f, spyglassZoomScale, k * k);
+            yield return null;
+        }
+        ResetSpyglassOverlay();
+    }
+
+    void ResetSpyglassOverlay()
+    {
+        if (spyglassOverlay == null) return;
+        spyglassOverlay.alpha = 0f;
+        spyglassOverlay.transform.localScale = Vector3.one;
+    }
+
     static IEnumerator MoveLocal(Transform target, Vector3 pos, Quaternion rot, float duration)
     {
         Vector3 p0 = target.localPosition;
@@ -325,18 +435,57 @@ public class IntroSequence : MonoBehaviour
         mascot.SetPositionAndRotation(targetPos, targetRot);
     }
 
-    IEnumerator Walk(Vector3 targetPos, Quaternion targetRot)
+    /// <summary>Waddles to a point, facing where it goes.</summary>
+    IEnumerator WalkTo(Vector3 target, int steps)
     {
         Vector3 start = mascot.position;
-        Quaternion startRot = mascot.rotation;
-        for (int i = 1; i <= walkSteps; i++)
+        Quaternion facing = FacingTo(start, target);
+        steps = Mathf.Max(1, steps);
+        for (int i = 1; i <= steps; i++)
         {
-            float k = (float)i / walkSteps;
-            // waddle: rock left and right on every step
-            Quaternion rock = Quaternion.Euler(0f, 0f, (i % 2 == 0 ? 6f : -6f));
-            Quaternion rot = Quaternion.Slerp(startRot, targetRot, k) * (i == walkSteps ? Quaternion.identity : rock);
-            yield return MoveTo(Vector3.Lerp(start, targetPos, k), rot, stepTime, stepHeight);
+            float k = (float)i / steps;
+            Quaternion rock = i == steps ? Quaternion.identity : Quaternion.Euler(0f, 0f, i % 2 == 0 ? 6f : -6f);
+            yield return MoveTo(Vector3.Lerp(start, target, k), facing * rock, stepTime, stepHeight);
         }
+    }
+
+    /// <summary>Hops from one child of path to the next (stairs), facing the direction of travel.</summary>
+    IEnumerator FollowPath(Transform path, int fromIndex, int toIndexExclusive)
+    {
+        if (path == null) yield break;
+        int end = Mathf.Min(toIndexExclusive, path.childCount);
+        for (int i = Mathf.Max(0, fromIndex); i < end; i++)
+        {
+            Vector3 target = path.GetChild(i).position;
+            yield return MoveTo(target, FacingTo(mascot.position, target), stairStepTime, 0.16f);
+        }
+    }
+
+    /// <summary>Walks through every child of path in the given total time.</summary>
+    IEnumerator FollowPathTimed(Transform path, float totalTime)
+    {
+        if (path == null || path.childCount == 0) yield break;
+        float perPoint = totalTime / path.childCount;
+        for (int i = 0; i < path.childCount; i++)
+        {
+            Vector3 target = path.GetChild(i).position;
+            if ((target - mascot.position).sqrMagnitude < 0.0025f) continue; // already there
+            int hops = Mathf.Max(1, Mathf.RoundToInt(perPoint / stepTime));
+            Vector3 start = mascot.position;
+            Quaternion facing = FacingTo(start, target);
+            for (int h = 1; h <= hops; h++)
+            {
+                Quaternion rock = Quaternion.Euler(0f, 0f, h % 2 == 0 ? 6f : -6f);
+                yield return MoveTo(Vector3.Lerp(start, target, (float)h / hops), facing * rock, perPoint / hops, stepHeight);
+            }
+        }
+    }
+
+    Quaternion FacingTo(Vector3 from, Vector3 to)
+    {
+        Vector3 d = to - from;
+        d.y = 0f;
+        return d.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(d) : mascot.rotation;
     }
 
     IEnumerator LookAround()
@@ -404,13 +553,13 @@ public class IntroSequence : MonoBehaviour
 
     void SetShot(GameObject shot)
     {
-        foreach (var cam in new[] { camBed, camWindow, camSpyglass, camFront })
+        foreach (var cam in new[] { camEstablish, camBed, camHatch, camOverShoulder, camBalconyFront, camDescentWide, camDescentLow, camPath })
         {
             if (cam != null) cam.SetActive(cam == shot);
         }
     }
 
-    /// <summary>Switches shot with no blend (used behind a quick fade).</summary>
+    /// <summary>Switches shot with no blend.</summary>
     IEnumerator CutTo(GameObject shot)
     {
         return WithCut(() => SetShot(shot));
@@ -428,27 +577,6 @@ public class IntroSequence : MonoBehaviour
         brain.DefaultBlend = previous;
     }
 
-    /// <summary>The spyglass circle grows until it fills the screen, then disappears.</summary>
-    IEnumerator ZoomSpyglass()
-    {
-        if (spyglassOverlay == null) yield break;
-        var rt = (RectTransform)spyglassOverlay.transform;
-        for (float t = 0f; t < spyglassZoomTime; t += Time.deltaTime)
-        {
-            float k = t / spyglassZoomTime;
-            rt.localScale = Vector3.one * Mathf.Lerp(1f, spyglassZoomScale, k * k);
-            yield return null;
-        }
-        ResetSpyglassOverlay();
-    }
-
-    void ResetSpyglassOverlay()
-    {
-        if (spyglassOverlay == null) return;
-        spyglassOverlay.alpha = 0f;
-        spyglassOverlay.transform.localScale = Vector3.one;
-    }
-
     /// <summary>Gentle dolly forward of a shot.</summary>
     static IEnumerator Push(GameObject shot, float distance, float duration)
     {
@@ -462,21 +590,6 @@ public class IntroSequence : MonoBehaviour
             yield return null;
         }
         t.position = end;
-    }
-
-    /// <summary>Slow pan of a shot, as if looking around through the spyglass.</summary>
-    static IEnumerator Pan(GameObject shot, float degrees, float duration)
-    {
-        if (shot == null || duration <= 0f) yield break;
-        Transform t = shot.transform;
-        Quaternion start = t.rotation * Quaternion.Euler(0f, -degrees * 0.5f, 0f);
-        Quaternion end = t.rotation * Quaternion.Euler(0f, degrees * 0.5f, 0f);
-        for (float e = 0f; e < duration; e += Time.deltaTime)
-        {
-            t.rotation = Quaternion.Slerp(start, end, Mathf.SmoothStep(0f, 1f, e / duration));
-            yield return null;
-        }
-        t.rotation = end;
     }
 
     // ---------- UI helpers ----------
