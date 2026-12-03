@@ -3,6 +3,7 @@ using TMPro;
 using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 /// <summary>
 /// Opening sequence for the ABI.change pitch demo.
@@ -39,6 +40,8 @@ public class IntroSequence : MonoBehaviour
     [Header("UI")]
     public CanvasGroup fade;
     public CanvasGroup spyglassOverlay;
+    [Tooltip("Round lens image inside the spyglass overlay. Its see-through mask is generated at runtime.")]
+    public Image spyglassLens;
     public CanvasGroup dialogueGroup;
     public GameObject speakerPanel;
     public TMP_Text speakerText;
@@ -89,6 +92,7 @@ public class IntroSequence : MonoBehaviour
         mascot.SetPositionAndRotation(poseLying.position, poseLying.rotation);
         PutSpyglassAway();
 
+        SetupSpyglassLens();
         SetAlpha(fade, 1f);
         SetAlpha(spyglassOverlay, 0f);
         SetAlpha(dialogueGroup, 0f);
@@ -206,6 +210,35 @@ public class IntroSequence : MonoBehaviour
     }
 
     // ---------- Spyglass ----------
+
+    /// <summary>Builds the lens mask in memory: black outside, see-through circle inside.</summary>
+    void SetupSpyglassLens()
+    {
+        if (spyglassLens == null && spyglassOverlay != null)
+        {
+            var lensTransform = spyglassOverlay.transform.Find("Lens");
+            if (lensTransform != null) spyglassLens = lensTransform.GetComponent<Image>();
+        }
+        if (spyglassLens == null) return;
+
+        const int size = 256;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
+            float d = Mathf.Sqrt(dx * dx + dy * dy);
+            float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.86f, 0.98f, d));
+            pixels[y * size + x] = new Color32(0, 0, 0, (byte)(a * 255f));
+        }
+        tex.SetPixels32(pixels);
+        tex.Apply();
+
+        spyglassLens.sprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f));
+        spyglassLens.color = Color.white;
+    }
 
     void PutSpyglassAway()
     {

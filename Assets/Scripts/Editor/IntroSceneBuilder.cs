@@ -52,7 +52,6 @@ public static class IntroSceneBuilder
             return;
 
         EnsureFolder(OutFolder);
-        var spyglassSprite = BuildSpyglassMask();
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
         var m = new Mats();
@@ -87,7 +86,7 @@ public static class IntroSceneBuilder
         // UI + sequence
         var seqGo = new GameObject("IntroSequence");
         var seq = seqGo.AddComponent<IntroSequence>();
-        BuildUI(seq, spyglassSprite);
+        BuildUI(seq);
         seq.mascot = mascot;
         seq.poseLying = poseLying;
         seq.poseStanding = poseStanding;
@@ -587,40 +586,11 @@ public static class IntroSceneBuilder
         volume.sharedProfile = profile;
     }
 
-    /// <summary>Black texture with a soft round hole, used as the spyglass view overlay.</summary>
-    static Sprite BuildSpyglassMask()
-    {
-        string path = OutFolder + "/SpyglassMask.png";
-        const int size = 512;
-        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        var pixels = new Color32[size * size];
-        for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-        {
-            float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
-            float d = Mathf.Sqrt(dx * dx + dy * dy);
-            float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.86f, 0.98f, d));
-            pixels[y * size + x] = new Color32(0, 0, 0, (byte)(a * 255f));
-        }
-        tex.SetPixels32(pixels);
-        tex.Apply();
-        File.WriteAllBytes(path, tex.EncodeToPNG());
-        Object.DestroyImmediate(tex);
-
-        AssetDatabase.ImportAsset(path);
-        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
-        importer.textureType = TextureImporterType.Sprite;
-        importer.alphaIsTransparency = true;
-        importer.mipmapEnabled = false;
-        importer.SaveAndReimport();
-        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
-    }
-
     // ---------------------------------------------------------------------
     // UI: visual novel dialogue box, spyglass overlay, fade, title
     // ---------------------------------------------------------------------
 
-    static void BuildUI(IntroSequence seq, Sprite spyglassMask)
+    static void BuildUI(IntroSequence seq)
     {
         var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
 
@@ -640,8 +610,9 @@ public static class IntroSceneBuilder
         var circle = MakeRect("Lens", spy, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
         circle.sizeDelta = new Vector2(1080f, 1080f);
         var lens = circle.gameObject.AddComponent<Image>();
-        lens.sprite = spyglassMask;
-        lens.raycastTarget = false;
+        lens.raycastTarget = false; // its mask is generated at runtime by IntroSequence
+        seq.spyglassLens = lens;
+        seq.spyglassOverlay.alpha = 0f;
         Fill(MakeRect("BarLeft", spy, new Vector2(0f, 0f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(-539f, 0f)), Color.black);
         Fill(MakeRect("BarRight", spy, new Vector2(0.5f, 0f), new Vector2(1f, 1f), new Vector2(539f, 0f), Vector2.zero), Color.black);
 
