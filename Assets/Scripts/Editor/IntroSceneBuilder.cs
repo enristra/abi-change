@@ -25,6 +25,7 @@ public static class IntroSceneBuilder
     const string OutFolder = "Assets/Art/Intro";
     const string KitPath = "Assets/Art/Platform/Models/kenney_platformer-kit/Models/FBX format/";
     const string FontPath = "Assets/Art/Fonts/freedoka/Fredoka-VariableFont_wdth,wght SDF.asset";
+    const string MascotModelPath = "Assets/Abi2.fbx"; // used if present, otherwise a stand-in built from primitives
 
     // Tower
     const float E = 18f;            // height of the tower room floor above the glade
@@ -423,10 +424,45 @@ public static class IntroSceneBuilder
     static Transform BuildMascot(Mats m, out Transform spyglass, out Transform pocket, out Transform eye)
     {
         var root = new GameObject("Mascot").transform;
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>(MascotModelPath);
+        if (asset != null)
+        {
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            go.name = "Model";
+            go.transform.SetParent(root, false);
+            FitToHeight(go.transform, 1f);
+        }
+        else
+        {
+            BuildStandIn(m, root);
+        }
+
+        // Spyglass (brass), held at the eye during the sequence. Its long axis is local +Y.
+        spyglass = new GameObject("Spyglass").transform;
+        spyglass.SetParent(root, false);
+        Part("Tube_Wide", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, 0f), new Vector3(0.085f, 0.09f, 0.085f), m.brass);
+        Part("Tube_Narrow", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.05f, 0f), new Vector3(0.06f, 0.08f, 0.06f), m.brass);
+        Part("Ring", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.3f, 0f), new Vector3(0.1f, 0.015f, 0.1f), m.brassDark);
+
+        pocket = MakePose("Spyglass_Pocket", root, Vector3.zero, Quaternion.identity);
+        pocket.localPosition = new Vector3(0.3f, 0.2f, 0.2f);
+        pocket.localRotation = Quaternion.identity;
+        eye = MakePose("Spyglass_Eye", root, Vector3.zero, Quaternion.identity);
+        eye.localPosition = new Vector3(0.12f, 0.55f, 0.42f);
+        eye.localRotation = Quaternion.Euler(90f, 0f, 0f); // long axis forward
+        spyglass.localPosition = pocket.localPosition;
+        spyglass.gameObject.SetActive(false);
+
+        return root;
+    }
+
+    /// <summary>Round white character with a light blue hood, purple scarf, teal backpack and brown boots,
+    /// built from primitives. Faces +Z, feet at y = 0, about 0.9 m tall.</summary>
+    static void BuildStandIn(Mats m, Transform root)
+    {
         var model = new GameObject("Model").transform;
         model.SetParent(root, false);
 
-        // Faces +Z, feet at y = 0, about 0.9 m tall.
         Part("Body", model, PrimitiveType.Sphere, new Vector3(0f, 0.47f, 0f), new Vector3(0.8f, 0.78f, 0.78f), m.white);
         Part("Hood", model, PrimitiveType.Sphere, new Vector3(0f, 0.62f, -0.07f), new Vector3(0.86f, 0.68f, 0.8f), m.hood);
         Part("HoodTip", model, PrimitiveType.Sphere, new Vector3(0f, 0.9f, -0.22f), new Vector3(0.22f, 0.22f, 0.22f), m.hood);
@@ -445,24 +481,6 @@ public static class IntroSceneBuilder
         Part("Cheek_R", model, PrimitiveType.Sphere, new Vector3(0.2f, 0.42f, 0.34f), new Vector3(0.08f, 0.04f, 0.02f), m.cheeks);
         Part("Pocket", model, PrimitiveType.Cube, new Vector3(0.3f, 0.24f, 0.2f), new Vector3(0.14f, 0.12f, 0.03f), m.backpack)
             .localRotation = Quaternion.Euler(0f, 35f, 0f);
-
-        // Spyglass (brass), held at the eye during the sequence. Its long axis is local +Y.
-        spyglass = new GameObject("Spyglass").transform;
-        spyglass.SetParent(root, false);
-        Part("Tube_Wide", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, 0f), new Vector3(0.085f, 0.09f, 0.085f), m.brass);
-        Part("Tube_Narrow", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.05f, 0f), new Vector3(0.06f, 0.08f, 0.06f), m.brass);
-        Part("Ring", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.3f, 0f), new Vector3(0.1f, 0.015f, 0.1f), m.brassDark);
-
-        pocket = MakePose("Spyglass_Pocket", root, Vector3.zero, Quaternion.identity);
-        pocket.localPosition = new Vector3(0.3f, 0.2f, 0.2f);
-        pocket.localRotation = Quaternion.identity;
-        eye = MakePose("Spyglass_Eye", root, Vector3.zero, Quaternion.identity);
-        eye.localPosition = new Vector3(0.12f, 0.5f, 0.42f);
-        eye.localRotation = Quaternion.Euler(90f, 0f, 0f); // long axis forward
-        spyglass.localPosition = pocket.localPosition;
-        spyglass.gameObject.SetActive(false);
-
-        return root;
     }
 
     static Transform Part(string name, Transform parent, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat)
