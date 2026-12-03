@@ -314,6 +314,21 @@ public static class IntroSceneBuilder
         Box("Blanket", bed, new Vector3(0f, E + MattressTop + 0.02f, -0.85f), new Vector3(1.36f, 0.05f, 0.85f), m.blanket);
 
         Disc("Rug", tower, new Vector3(0f, E + 0.005f, 0.9f), 2.4f, 0.005f, m.rug);
+
+        // Days counted on the wall by the bed: Abi has been alone up here for a long time.
+        var tally = new GameObject("DaysOnTheWall").transform;
+        tally.SetParent(tower);
+        for (int g = 0; g < 14; g++)
+        {
+            float yaw = 262f + (g % 7) * 5.2f;
+            float y = E + 1.55f - (g / 7) * 0.32f;
+            var group = new GameObject("Group_" + g).transform;
+            group.SetParent(tally);
+            group.SetPositionAndRotation(OnCircle(R - 0.01f, yaw, y), Quaternion.Euler(0f, yaw, 0f));
+            for (int k = 0; k < 4; k++)
+                BoxLocal("Mark", group, new Vector3(-0.09f + k * 0.06f, 0f, 0f), new Vector3(0.018f, 0.22f, 0.02f), m.chalk);
+            BoxLocal("Cross", group, Vector3.zero, new Vector3(0.018f, 0.3f, 0.02f), m.chalk).localRotation = Quaternion.Euler(0f, 0f, 62f);
+        }
         Box("Crate", tower, new Vector3(-2.1f, E + 0.25f, -1.8f), new Vector3(0.5f, 0.5f, 0.5f), m.woodDark);
         Box("Crate_Small", tower, new Vector3(-2.15f, E + 0.68f, -1.75f), new Vector3(0.35f, 0.36f, 0.35f), m.wood);
 
@@ -939,6 +954,7 @@ public static class IntroSceneBuilder
         public readonly Material grassLight = Lit("GrassLight", new Color(0.46f, 0.66f, 0.3f));
         public readonly Material water = Lit("Water", new Color(0.3f, 0.55f, 0.62f), 0.85f);
         public readonly Material dirt = Lit("Dirt", new Color(0.56f, 0.45f, 0.32f));
+        public readonly Material chalk = Lit("Chalk", new Color(0.92f, 0.9f, 0.84f));
         public readonly Material dark = Lit("Dark", new Color(0.05f, 0.04f, 0.04f));
         public readonly Material mountain = Lit("Mountain", new Color(0.47f, 0.52f, 0.58f));
         public readonly Material snow = Lit("Snow", new Color(0.93f, 0.95f, 0.97f), 0.3f);

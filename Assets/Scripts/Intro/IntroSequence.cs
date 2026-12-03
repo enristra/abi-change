@@ -74,10 +74,16 @@ public class IntroSequence : MonoBehaviour
     public CanvasGroup quoteLine2;
     public CanvasGroup logoGroup;
 
-    [Header("Optional dialogue (shown when Abi decides to leave; empty = skipped)")]
-    public string speakerName = "";
+    [Header("Dialogue (Abi turns to the player on the balcony; empty = skipped)")]
+    public string speakerName = "Abi";
     [TextArea(2, 5)]
-    public string[] lines = new string[0];
+    public string[] lines =
+    {
+        "I've been waiting for someone to explore this world with me.",
+        "Are you ready for an adventure?"
+    };
+    [Tooltip("Hint shown under the last line: the player's answer.")]
+    public string lastLineHint = "Let's go!  >";
     [Tooltip("Seconds per character for the typewriter effect.")]
     public float charDelay = 0.04f;
 
@@ -241,8 +247,14 @@ public class IntroSequence : MonoBehaviour
         yield return Squash(0.1f);
         yield return WalkTo(pathWalk.GetChild(0).position, walkSteps);
 
-        // ...and sets off along the path into the mist.
+        // ...looks back at its new friend, "come on!", and sets off along the path into the mist.
         yield return CutTo(camPath);
+        Quaternion ahead = mascot.rotation;
+        yield return Rotate(ahead, FacingTo(mascot.position, camPath.transform.position), 0.35f);
+        yield return Squash(0.12f);
+        yield return MoveTo(mascot.position, mascot.rotation, 0.3f, 0.25f);
+        yield return new WaitForSeconds(0.25f);
+        yield return Rotate(mascot.rotation, ahead, 0.35f);
         StartCoroutine(Push(camPath, pathPush, pathWalkTime + 1.5f));
         StartCoroutine(FollowPathTimed(pathWalk, pathWalkTime));
         yield return new WaitForSeconds(pathWalkTime - 1.5f);
@@ -290,8 +302,12 @@ public class IntroSequence : MonoBehaviour
 
         StartCoroutine(TalkBob());
 
-        foreach (string line in lines)
+        string defaultHint = hintText != null ? hintText.text : "";
+        for (int n = 0; n < lines.Length; n++)
         {
+            string line = lines[n];
+            if (hintText != null)
+                hintText.text = n == lines.Length - 1 && !string.IsNullOrEmpty(lastLineHint) ? lastLineHint : defaultHint;
             bodyText.text = line;
             bodyText.maxVisibleCharacters = 0;
             if (hintText != null) hintText.enabled = false;
@@ -317,8 +333,14 @@ public class IntroSequence : MonoBehaviour
         }
 
         _talking = false;
-        if (hintText != null) hintText.enabled = false;
+        if (hintText != null)
+        {
+            hintText.enabled = false;
+            hintText.text = defaultHint;
+        }
         yield return Fade(dialogueGroup, 1f, 0f, 0.3f);
+        yield return Squash(0.15f); // happy little bounce: the player said yes
+        yield return MoveTo(mascot.position, mascot.rotation, 0.3f, 0.3f);
     }
 
     static bool AdvancePressed()
