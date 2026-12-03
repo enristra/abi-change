@@ -1,70 +1,82 @@
 using System.Collections;
 using TMPro;
+using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
 /// Opening sequence for the ABI.change pitch demo.
-/// The mascot wakes up with its back to the camera, walks to the window,
-/// discovers the huge world outside, turns around and explains the rules.
+/// Inside a sunlit, overgrown stone tower the mascot wakes up, walks to the window,
+/// takes a spyglass from its pocket and looks down at a glade reclaimed by nature,
+/// then turns to the player and speaks in a visual novel dialogue box.
 ///
-/// Every pose is an empty Transform in the scene and every timing is a field,
-/// so the whole sequence can be tuned from the Inspector without touching code.
-/// Camera shots are CinemachineCameras: activating one makes the CinemachineBrain
-/// blend to it (blend time is set on the brain, on the Main Camera).
+/// Poses are empty Transforms in the scene and every timing is a field, so the whole
+/// sequence can be tuned from the Inspector. Camera shots are CinemachineCameras:
+/// activating one makes the CinemachineBrain blend to it.
 /// </summary>
 [AddComponentMenu("ABI/Intro Sequence")]
 public class IntroSequence : MonoBehaviour
 {
     [Header("Mascot")]
-    [Tooltip("Root of the mascot. Its pivot must be at the feet. Swap the model by replacing its child.")]
+    [Tooltip("Root of the mascot. Its pivot must be at the feet, facing +Z.")]
     public Transform mascot;
     public Transform poseLying;
     public Transform poseStanding;
     public Transform poseWindow;
 
+    [Header("Spyglass (children of the mascot)")]
+    public Transform spyglass;
+    public Transform spyglassPocket;
+    public Transform spyglassEye;
+
     [Header("Camera shots (CinemachineCamera GameObjects)")]
+    public CinemachineBrain brain;
     public GameObject camBed;
     public GameObject camWindow;
-    public GameObject camWorld;
+    public GameObject camSpyglass;
     public GameObject camFront;
 
     [Header("UI")]
     public CanvasGroup fade;
+    public CanvasGroup spyglassOverlay;
     public CanvasGroup dialogueGroup;
+    public GameObject speakerPanel;
     public TMP_Text speakerText;
     public TMP_Text bodyText;
     public TMP_Text hintText;
     public CanvasGroup titleGroup;
 
-    [Header("Monologue")]
-    public string speakerName = "Mascotte";
+    [Header("Dialogue")]
+    [Tooltip("Leave empty to hide the name tag.")]
+    public string speakerName = "";
     [TextArea(2, 5)]
     public string[] lines =
     {
-        "Mmh... che dormita.",
-        "Ehi! Sì, dico proprio a te. Hai visto là fuori? Il mondo è ENORME.",
-        "[Regola 1: scrivi qui la prima regola del gioco]",
-        "[Regola 2: scrivi qui la seconda regola]",
-        "[Regola 3: scrivi qui la terza regola]",
-        "Allora, sei pronto? Andiamo!"
+        "I've been up here so long... help me get down!"
     };
     [Tooltip("Seconds per character for the typewriter effect.")]
-    public float charDelay = 0.035f;
+    public float charDelay = 0.04f;
 
     [Header("Timings (seconds)")]
     public float fadeInTime = 2f;
     public float sleepTime = 2f;
     public float wakeUpTime = 0.8f;
     public float lookAroundTime = 1.4f;
-    public float hopTime = 0.35f;
-    public float hopHeight = 0.35f;
+    public int walkSteps = 7;
+    public float stepTime = 0.3f;
+    public float stepHeight = 0.1f;
     [Tooltip("Must match the Default Blend time on the CinemachineBrain.")]
     public float cameraBlendTime = 2.5f;
-    public float windowHoldTime = 1.2f;
-    public float worldHoldTime = 3f;
+    public float takeSpyglassTime = 0.8f;
+    public float spyglassViewTime = 5f;
+    public float spyglassPanDegrees = 14f;
     public float turnTime = 0.7f;
     public float titleFadeTime = 1.5f;
+
+    [Header("Gentle camera push (metres forward)")]
+    public float bedPush = 0.5f;
+    public float frontPush = 0.5f;
+    public float frontPushTime = 9f;
 
     Vector3 _baseScale;
     bool _talking;
@@ -74,9 +86,11 @@ public class IntroSequence : MonoBehaviour
         _baseScale = mascot.localScale;
 
         SetShot(camBed);
-        SetPose(poseLying);
+        mascot.SetPositionAndRotation(poseLying.position, poseLying.rotation);
+        PutSpyglassAway();
 
         SetAlpha(fade, 1f);
+        SetAlpha(spyglassOverlay, 0f);
         SetAlpha(dialogueGroup, 0f);
         SetAlpha(titleGroup, 0f);
         if (hintText != null) hintText.enabled = false;
@@ -86,48 +100,66 @@ public class IntroSequence : MonoBehaviour
 
     IEnumerator Run()
     {
-        // 1. Fade in on the sleeping mascot, seen from behind.
+        // 1. Fade in on the sleeping mascot, seen from behind, with a slow push in.
+        StartCoroutine(Push(camBed, bedPush, fadeInTime + sleepTime + wakeUpTime + lookAroundTime + 2f));
         StartCoroutine(Breathe(sleepTime + fadeInTime));
         yield return Fade(fade, 1f, 0f, fadeInTime);
         yield return new WaitForSeconds(sleepTime);
 
-        // 2. Wake up: from lying on the bed to standing on it.
+        // 2. Wake up: from lying on the bed to standing on it, then look around.
         yield return Squash(0.15f);
-        yield return MoveTo(poseStanding.position, poseStanding.rotation, wakeUpTime, hopHeight * 1.5f);
+        yield return MoveTo(poseStanding.position, poseStanding.rotation, wakeUpTime, 0.5f);
         yield return LookAround();
 
-        // 3. Hop off the bed and walk to the window, back to the camera.
+        // 3. Hop off the bed and waddle to the window, back to the camera.
         Vector3 floor = new Vector3(poseStanding.position.x, poseWindow.position.y, poseStanding.position.z + 1.3f);
-        yield return MoveTo(floor, poseWindow.rotation, hopTime * 1.3f, hopHeight * 1.2f);
-        yield return HopsTo(poseWindow.position, poseWindow.rotation, 4);
+        yield return MoveTo(floor, poseWindow.rotation, 0.45f, 0.4f);
+        yield return Squash(0.1f);
+        yield return Walk(poseWindow.position, poseWindow.rotation);
 
-        // 4. Over the shoulder, then out of the window: the world is huge.
+        // 4. Over the shoulder: take the spyglass out of the pocket.
         SetShot(camWindow);
-        yield return new WaitForSeconds(cameraBlendTime + windowHoldTime);
-        SetShot(camWorld);
-        yield return new WaitForSeconds(cameraBlendTime + worldHoldTime);
+        yield return new WaitForSeconds(cameraBlendTime * 0.6f);
+        yield return TakeSpyglass();
+        yield return new WaitForSeconds(0.4f);
 
-        // 5. Back inside, facing the mascot, which turns around to the player.
-        SetShot(camFront);
-        yield return new WaitForSeconds(cameraBlendTime);
+        // 5. Through the spyglass: the glade, butterflies, a slow pan.
+        yield return Fade(fade, 0f, 1f, 0.25f);
+        yield return CutTo(camSpyglass);
+        SetAlpha(spyglassOverlay, 1f);
+        StartCoroutine(Pan(camSpyglass, spyglassPanDegrees, spyglassViewTime + 0.5f));
+        yield return Fade(fade, 1f, 0f, 0.4f);
+        yield return new WaitForSeconds(spyglassViewTime);
+
+        // 6. Back inside, facing the mascot, which lowers the spyglass and turns around.
+        yield return Fade(fade, 0f, 1f, 0.25f);
+        SetAlpha(spyglassOverlay, 0f);
+        PutSpyglassAway();
+        yield return CutTo(camFront);
+        StartCoroutine(Push(camFront, frontPush, frontPushTime));
+        yield return Fade(fade, 1f, 0f, 0.4f);
+        yield return new WaitForSeconds(0.4f);
         Quaternion facePlayer = poseWindow.rotation * Quaternion.Euler(0f, 180f, 0f);
-        yield return MoveTo(poseWindow.position, facePlayer, turnTime, hopHeight);
+        yield return MoveTo(poseWindow.position, facePlayer, turnTime, 0.2f);
         yield return Squash(0.12f);
         yield return new WaitForSeconds(0.3f);
 
-        // 6. The monologue: the mascot explains the rules in first person.
-        yield return Monologue();
+        // 7. Visual novel dialogue.
+        yield return Dialogue();
 
-        // 7. Title card.
+        // 8. Title card.
         yield return Fade(fade, 0f, 1f, titleFadeTime);
         yield return Fade(titleGroup, 0f, 1f, titleFadeTime);
     }
 
-    // ---------- Monologue ----------
+    // ---------- Dialogue ----------
 
-    IEnumerator Monologue()
+    IEnumerator Dialogue()
     {
+        bool hasName = !string.IsNullOrEmpty(speakerName);
+        if (speakerPanel != null) speakerPanel.SetActive(hasName);
         if (speakerText != null) speakerText.text = speakerName;
+        bodyText.text = "";
         yield return Fade(dialogueGroup, 0f, 1f, 0.3f);
 
         StartCoroutine(TalkBob());
@@ -173,6 +205,42 @@ public class IntroSequence : MonoBehaviour
         return pad != null && pad.buttonSouth.wasPressedThisFrame;
     }
 
+    // ---------- Spyglass ----------
+
+    void PutSpyglassAway()
+    {
+        if (spyglass == null) return;
+        spyglass.gameObject.SetActive(false);
+        if (spyglassPocket != null)
+            spyglass.SetLocalPositionAndRotation(spyglassPocket.localPosition, spyglassPocket.localRotation);
+    }
+
+    IEnumerator TakeSpyglass()
+    {
+        if (spyglass == null || spyglassPocket == null || spyglassEye == null) yield break;
+        spyglass.SetLocalPositionAndRotation(spyglassPocket.localPosition, spyglassPocket.localRotation);
+        spyglass.gameObject.SetActive(true);
+
+        // Pull it out of the pocket (up), then raise it to the eye.
+        Vector3 pulled = spyglassPocket.localPosition + Vector3.up * 0.15f;
+        yield return MoveLocal(spyglass, pulled, spyglassPocket.localRotation, takeSpyglassTime * 0.4f);
+        yield return MoveLocal(spyglass, spyglassEye.localPosition, spyglassEye.localRotation, takeSpyglassTime * 0.6f);
+        yield return Squash(0.1f);
+    }
+
+    static IEnumerator MoveLocal(Transform target, Vector3 pos, Quaternion rot, float duration)
+    {
+        Vector3 p0 = target.localPosition;
+        Quaternion r0 = target.localRotation;
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, t / duration);
+            target.SetLocalPositionAndRotation(Vector3.Lerp(p0, pos, k), Quaternion.Slerp(r0, rot, k));
+            yield return null;
+        }
+        target.SetLocalPositionAndRotation(pos, rot);
+    }
+
     // ---------- Mascot motion ----------
 
     IEnumerator MoveTo(Vector3 targetPos, Quaternion targetRot, float duration, float arcHeight)
@@ -190,25 +258,27 @@ public class IntroSequence : MonoBehaviour
         mascot.SetPositionAndRotation(targetPos, targetRot);
     }
 
-    IEnumerator HopsTo(Vector3 targetPos, Quaternion targetRot, int hops)
+    IEnumerator Walk(Vector3 targetPos, Quaternion targetRot)
     {
         Vector3 start = mascot.position;
         Quaternion startRot = mascot.rotation;
-        for (int i = 1; i <= hops; i++)
+        for (int i = 1; i <= walkSteps; i++)
         {
-            float k = (float)i / hops;
-            yield return MoveTo(Vector3.Lerp(start, targetPos, k), Quaternion.Slerp(startRot, targetRot, k), hopTime, hopHeight);
-            yield return Squash(0.08f);
+            float k = (float)i / walkSteps;
+            // waddle: rock left and right on every step
+            Quaternion rock = Quaternion.Euler(0f, 0f, (i % 2 == 0 ? 6f : -6f));
+            Quaternion rot = Quaternion.Slerp(startRot, targetRot, k) * (i == walkSteps ? Quaternion.identity : rock);
+            yield return MoveTo(Vector3.Lerp(start, targetPos, k), rot, stepTime, stepHeight);
         }
     }
 
     IEnumerator LookAround()
     {
         Quaternion baseRot = mascot.rotation;
-        float half = lookAroundTime / 3f;
-        yield return Rotate(baseRot, baseRot * Quaternion.Euler(0f, -30f, 0f), half);
-        yield return Rotate(mascot.rotation, baseRot * Quaternion.Euler(0f, 30f, 0f), half);
-        yield return Rotate(mascot.rotation, baseRot, half);
+        float third = lookAroundTime / 3f;
+        yield return Rotate(baseRot, baseRot * Quaternion.Euler(0f, -30f, 0f), third);
+        yield return Rotate(mascot.rotation, baseRot * Quaternion.Euler(0f, 30f, 0f), third);
+        yield return Rotate(mascot.rotation, baseRot, third);
     }
 
     IEnumerator Rotate(Quaternion from, Quaternion to, float duration)
@@ -223,7 +293,7 @@ public class IntroSequence : MonoBehaviour
 
     IEnumerator Squash(float duration)
     {
-        Vector3 squashed = new Vector3(_baseScale.x * 1.15f, _baseScale.y * 0.85f, _baseScale.z * 1.15f);
+        Vector3 squashed = new Vector3(_baseScale.x * 1.12f, _baseScale.y * 0.88f, _baseScale.z * 1.12f);
         for (float t = 0f; t < duration; t += Time.deltaTime)
         {
             mascot.localScale = Vector3.Lerp(_baseScale, squashed, Mathf.Sin(t / duration * Mathf.PI));
@@ -251,7 +321,7 @@ public class IntroSequence : MonoBehaviour
             if (_talking)
             {
                 t += Time.deltaTime;
-                float s = 1f + Mathf.Abs(Mathf.Sin(t * 14f)) * 0.06f;
+                float s = 1f + Mathf.Abs(Mathf.Sin(t * 14f)) * 0.05f;
                 mascot.localScale = new Vector3(_baseScale.x, _baseScale.y * s, _baseScale.z);
             }
             else
@@ -263,20 +333,59 @@ public class IntroSequence : MonoBehaviour
         mascot.localScale = _baseScale;
     }
 
-    // ---------- Helpers ----------
-
-    void SetPose(Transform pose)
-    {
-        mascot.SetPositionAndRotation(pose.position, pose.rotation);
-    }
+    // ---------- Camera ----------
 
     void SetShot(GameObject shot)
     {
-        foreach (var cam in new[] { camBed, camWindow, camWorld, camFront })
+        foreach (var cam in new[] { camBed, camWindow, camSpyglass, camFront })
         {
             if (cam != null) cam.SetActive(cam == shot);
         }
     }
+
+    /// <summary>Switches shot with no blend (used behind a quick fade).</summary>
+    IEnumerator CutTo(GameObject shot)
+    {
+        if (brain == null) { SetShot(shot); yield break; }
+        var previous = brain.DefaultBlend;
+        brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
+        SetShot(shot);
+        yield return null;
+        yield return null;
+        brain.DefaultBlend = previous;
+    }
+
+    /// <summary>Gentle dolly forward of a shot.</summary>
+    static IEnumerator Push(GameObject shot, float distance, float duration)
+    {
+        if (shot == null || duration <= 0f) yield break;
+        Transform t = shot.transform;
+        Vector3 start = t.position;
+        Vector3 end = start + t.forward * distance;
+        for (float e = 0f; e < duration; e += Time.deltaTime)
+        {
+            t.position = Vector3.Lerp(start, end, Mathf.SmoothStep(0f, 1f, e / duration));
+            yield return null;
+        }
+        t.position = end;
+    }
+
+    /// <summary>Slow pan of a shot, as if looking around through the spyglass.</summary>
+    static IEnumerator Pan(GameObject shot, float degrees, float duration)
+    {
+        if (shot == null || duration <= 0f) yield break;
+        Transform t = shot.transform;
+        Quaternion start = t.rotation * Quaternion.Euler(0f, -degrees * 0.5f, 0f);
+        Quaternion end = t.rotation * Quaternion.Euler(0f, degrees * 0.5f, 0f);
+        for (float e = 0f; e < duration; e += Time.deltaTime)
+        {
+            t.rotation = Quaternion.Slerp(start, end, Mathf.SmoothStep(0f, 1f, e / duration));
+            yield return null;
+        }
+        t.rotation = end;
+    }
+
+    // ---------- UI helpers ----------
 
     static IEnumerator Fade(CanvasGroup group, float from, float to, float duration)
     {

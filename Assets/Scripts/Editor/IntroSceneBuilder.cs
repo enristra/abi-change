@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using TMPro;
 using Unity.Cinemachine;
@@ -12,22 +13,29 @@ using UnityEngine.UI;
 /// Builds the Intro scene for the ABI.change pitch demo.
 /// Menu: ABI > Build Intro Scene
 ///
-/// Creates: a small bedroom with a window, a huge overgrown world outside,
-/// the mascot (placeholder model), four Cinemachine shots, the monologue UI,
-/// a painterly post-processing Volume, and wires everything into IntroSequence.
-/// Running it again rebuilds the scene from scratch (it asks first).
+/// A sunlit, overgrown stone tower high above a glade reclaimed by nature.
+/// The mascot (a round white character with a light blue hood, purple scarf,
+/// teal backpack and brown boots, built from primitives as a stand-in) wakes up,
+/// walks to the window, looks through a spyglass at the glade with red butterflies,
+/// then speaks in a visual novel dialogue box. Running it again rebuilds the scene.
 /// </summary>
 public static class IntroSceneBuilder
 {
     const string ScenePath = "Assets/Scenes/Intro.unity";
     const string OutFolder = "Assets/Art/Intro";
     const string KitPath = "Assets/Art/Platform/Models/kenney_platformer-kit/Models/FBX format/";
-    const string PlaceholderMascotPath = "Assets/Art/Platform/Models/kenney_cube-pets_1/Models/FBX format/animal-fox.fbx";
     const string FontPath = "Assets/Art/Fonts/freedoka/Fredoka-VariableFont_wdth,wght SDF.asset";
 
-    const float MascotHeight = 1f;
-    const float FloorTop = 0.02f;   // house floor sits just above the outdoor ground
-    const float MattressTop = 0.63f;
+    // Tower
+    const float E = 18f;            // height of the tower room floor above the glade
+    const float R = 3.4f;           // inner radius (to the middle of each wall)
+    const float H = 4.2f;           // room height
+    const float T = 0.4f;           // wall thickness
+    const int Sides = 12;
+    const float WinHalf = 0.62f, WinBottom = 0.35f, WinTop = 2.7f;
+    const float MattressTop = 0.63f; // above the room floor
+
+    static readonly Vector3 GladeCenter = new Vector3(0f, 0f, 40f);
 
     // ---------------------------------------------------------------------
     // Menu entries
@@ -43,31 +51,34 @@ public static class IntroSceneBuilder
             return;
 
         EnsureFolder(OutFolder);
+        var spyglassSprite = BuildSpyglassMask();
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-        var mats = new Mats();
+        var m = new Mats();
         var sun = BuildLighting();
-        BuildRoom(mats);
-        BuildWorld(mats);
+        BuildTower(m);
+        BuildGlade(m);
 
-        float mascotDepth;
-        var mascot = BuildMascot(AssetDatabase.LoadAssetAtPath<GameObject>(PlaceholderMascotPath), out mascotDepth);
+        // Mascot
+        Transform spyglass, pocket, eye;
+        var mascot = BuildMascot(m, out spyglass, out pocket, out eye);
+        float lift = LyingLift(mascot);
 
         var poses = new GameObject("Poses").transform;
-        var poseLying = MakePose("Pose_Lying", poses, new Vector3(0f, MattressTop + mascotDepth * 0.5f, -0.9f), Quaternion.Euler(-90f, 0f, 0f));
-        var poseStanding = MakePose("Pose_Standing", poses, new Vector3(0f, MattressTop, -1.4f), Quaternion.identity);
-        var poseWindow = MakePose("Pose_Window", poses, new Vector3(0f, FloorTop, 3.3f), Quaternion.identity);
+        var poseLying = MakePose("Pose_Lying", poses, new Vector3(0f, E + MattressTop + lift, -0.8f), Quaternion.Euler(-90f, 0f, 0f));
+        var poseStanding = MakePose("Pose_Standing", poses, new Vector3(0f, E + MattressTop, -1.3f), Quaternion.identity);
+        var poseWindow = MakePose("Pose_Window", poses, new Vector3(0f, E, 2.75f), Quaternion.identity);
         mascot.SetPositionAndRotation(poseLying.position, poseLying.rotation);
 
         // Cameras
         var camRoot = new GameObject("Cameras").transform;
-        var mainCam = BuildMainCamera(camRoot);
-        var camBed = Shot("Shot_1_Bed", camRoot, new Vector3(0.8f, 1.7f, -3.3f), new Vector3(0f, 0.8f, 0.5f));
-        var camWindow = Shot("Shot_2_Window", camRoot, new Vector3(0.55f, 1.15f, 2.1f), new Vector3(0f, 1.6f, 15f));
-        var camWorld = Shot("Shot_3_World", camRoot, new Vector3(0f, 4.6f, 8.5f), new Vector3(0f, 9f, 90f));
-        var camFront = Shot("Shot_4_Front", camRoot, new Vector3(0f, 1.15f, 1.1f), new Vector3(0f, 0.75f, 3.3f));
+        var brain = BuildMainCamera(camRoot);
+        var camBed = Shot("Shot_1_Bed", camRoot, new Vector3(0.9f, E + 1.7f, -2.9f), new Vector3(0f, E + 0.7f, 0.8f));
+        var camWindow = Shot("Shot_2_OverShoulder", camRoot, new Vector3(0.55f, E + 1.25f, 1.85f), new Vector3(0f, E - 5f, 20f));
+        var camSpyglass = Shot("Shot_3_Spyglass", camRoot, new Vector3(0f, 4.5f, 31f), new Vector3(0f, 1.2f, 40f));
+        var camFront = Shot("Shot_4_Front", camRoot, new Vector3(0f, E + 1.15f, 0.55f), new Vector3(0f, E + 0.62f, 2.75f));
         camWindow.SetActive(false);
-        camWorld.SetActive(false);
+        camSpyglass.SetActive(false);
         camFront.SetActive(false);
 
         BuildVolume();
@@ -75,14 +86,18 @@ public static class IntroSceneBuilder
         // UI + sequence
         var seqGo = new GameObject("IntroSequence");
         var seq = seqGo.AddComponent<IntroSequence>();
-        BuildUI(seq);
+        BuildUI(seq, spyglassSprite);
         seq.mascot = mascot;
         seq.poseLying = poseLying;
         seq.poseStanding = poseStanding;
         seq.poseWindow = poseWindow;
+        seq.spyglass = spyglass;
+        seq.spyglassPocket = pocket;
+        seq.spyglassEye = eye;
+        seq.brain = brain;
         seq.camBed = camBed;
         seq.camWindow = camWindow;
-        seq.camWorld = camWorld;
+        seq.camSpyglass = camSpyglass;
         seq.camFront = camFront;
 
         RenderSettings.sun = sun;
@@ -96,7 +111,8 @@ public static class IntroSceneBuilder
 
     /// <summary>
     /// Select a model (FBX/prefab) in the Project window, open the Intro scene, then run this
-    /// to put it in place of the current mascot. It is rescaled to 1 m and its pivot moved to the feet.
+    /// to put it in place of the stand-in mascot. It is rescaled to 1 m with its pivot at the feet.
+    /// The spyglass is kept.
     /// </summary>
     [MenuItem("ABI/Replace Intro Mascot With Selected Model")]
     public static void ReplaceMascot()
@@ -115,262 +131,384 @@ public static class IntroSceneBuilder
             return;
         }
 
-        Undo.RegisterFullObjectHierarchyUndo(seq.mascot.gameObject, "Replace mascot");
-        for (int i = seq.mascot.childCount - 1; i >= 0; i--)
-            Undo.DestroyObjectImmediate(seq.mascot.GetChild(i).gameObject);
+        var old = seq.mascot.Find("Model");
+        if (old != null) Undo.DestroyObjectImmediate(old.gameObject);
 
         var pos = seq.mascot.position;
         var rot = seq.mascot.rotation;
         seq.mascot.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-        float depth = FitModel(model, seq.mascot);
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
+        go.name = "Model";
+        go.transform.SetParent(seq.mascot, false);
+        FitToHeight(go.transform, 1f);
+        Undo.RegisterCreatedObjectUndo(go, "Replace mascot");
+        float lift = LyingLift(seq.mascot);
         seq.mascot.SetPositionAndRotation(pos, rot);
 
         if (seq.poseLying != null)
         {
             Undo.RecordObject(seq.poseLying, "Replace mascot");
             var p = seq.poseLying.position;
-            seq.poseLying.position = new Vector3(p.x, MattressTop + depth * 0.5f, p.z);
+            seq.poseLying.position = new Vector3(p.x, E + MattressTop + lift, p.z);
         }
 
         EditorSceneManager.MarkSceneDirty(seq.gameObject.scene);
-        Debug.Log("[ABI] Mascot replaced with " + model.name + ". Save the scene to keep it.");
+        Debug.Log("[ABI] Mascot replaced with " + model.name + ". Save the scene to keep it. If it faces the wrong way, rotate Mascot/Model by 180 on Y.");
     }
 
     // ---------------------------------------------------------------------
-    // Lighting, sky, fog
+    // Lighting, sky, fog (cozy interior values from the lighting guide)
     // ---------------------------------------------------------------------
 
     static Light BuildLighting()
     {
         var root = new GameObject("Lighting").transform;
 
-        // Sun behind the world, shining into the window: backlit, dreamy look.
+        // Warm key light, low enough to come in through the window.
         var sunGo = new GameObject("Sun");
         sunGo.transform.SetParent(root);
-        sunGo.transform.rotation = Quaternion.Euler(22f, 165f, 0f);
+        sunGo.transform.rotation = Quaternion.Euler(38f, 200f, 0f);
         var sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional;
-        sun.color = new Color(1f, 0.9f, 0.74f);
-        sun.intensity = 1.8f;
+        sun.color = new Color(1f, 0.91f, 0.78f);   // #FFE8C8
+        sun.intensity = 1.15f;
         sun.shadows = LightShadows.Soft;
 
-        var windowGlow = new GameObject("WindowGlow").AddComponent<Light>();
-        windowGlow.transform.SetParent(root);
-        windowGlow.transform.position = new Vector3(0f, 2.3f, 3.2f);
-        windowGlow.type = LightType.Point;
-        windowGlow.color = new Color(1f, 0.85f, 0.6f);
-        windowGlow.range = 7f;
-        windowGlow.intensity = 2.5f;
+        // A shaft of sunlight through the window onto the floor.
+        var shaft = new GameObject("SunShaft").AddComponent<Light>();
+        shaft.transform.SetParent(root);
+        shaft.transform.position = new Vector3(0.6f, E + 4.5f, 7f);
+        shaft.transform.rotation = Quaternion.LookRotation(new Vector3(0f, E, 0.4f) - shaft.transform.position);
+        shaft.type = LightType.Spot;
+        shaft.spotAngle = 38f;
+        shaft.innerSpotAngle = 18f;
+        shaft.range = 16f;
+        shaft.intensity = 28f;
+        shaft.color = new Color(1f, 0.86f, 0.64f);
+        shaft.shadows = LightShadows.Soft;
 
-        var roomFill = new GameObject("RoomFill").AddComponent<Light>();
-        roomFill.transform.SetParent(root);
-        roomFill.transform.position = new Vector3(-1.5f, 2.8f, -2f);
-        roomFill.type = LightType.Point;
-        roomFill.color = new Color(0.7f, 0.8f, 1f);
-        roomFill.range = 6f;
-        roomFill.intensity = 0.8f;
+        var fill = new GameObject("RoomFill").AddComponent<Light>();
+        fill.transform.SetParent(root);
+        fill.transform.position = new Vector3(-1.4f, E + 3f, -1.5f);
+        fill.type = LightType.Point;
+        fill.color = new Color(1f, 0.82f, 0.62f);
+        fill.range = 6f;
+        fill.intensity = 0.7f;
 
         var sky = SaveMaterial(new Material(Shader.Find("Skybox/Procedural")), "Sky");
-        sky.SetFloat("_SunSize", 0.06f);
-        sky.SetFloat("_AtmosphereThickness", 1.25f);
-        sky.SetColor("_SkyTint", new Color(0.55f, 0.72f, 0.7f));
-        sky.SetColor("_GroundColor", new Color(0.35f, 0.42f, 0.3f));
-        sky.SetFloat("_Exposure", 1.3f);
+        sky.SetFloat("_SunSize", 0.05f);
+        sky.SetFloat("_AtmosphereThickness", 1.1f);
+        sky.SetColor("_SkyTint", new Color(0.6f, 0.74f, 0.82f));
+        sky.SetColor("_GroundColor", new Color(0.4f, 0.45f, 0.32f));
+        sky.SetFloat("_Exposure", 1.25f);
         RenderSettings.skybox = sky;
 
+        // Gradient ambient: cool sky, neutral equator, dark warm ground.
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(0.62f, 0.72f, 0.7f);
-        RenderSettings.ambientEquatorColor = new Color(0.5f, 0.52f, 0.42f);
-        RenderSettings.ambientGroundColor = new Color(0.25f, 0.24f, 0.2f);
+        RenderSettings.ambientSkyColor = new Color(0.6f, 0.7f, 0.78f);
+        RenderSettings.ambientEquatorColor = new Color(0.55f, 0.53f, 0.47f);
+        RenderSettings.ambientGroundColor = new Color(0.27f, 0.22f, 0.17f);
 
-        // Fog sells the scale of the world.
+        // Faint warm fog for depth over the glade.
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogDensity = 0.009f;
-        RenderSettings.fogColor = new Color(0.74f, 0.84f, 0.8f);
+        RenderSettings.fogDensity = 0.006f;
+        RenderSettings.fogColor = new Color(0.88f, 0.86f, 0.74f);
 
         return sun;
     }
 
     // ---------------------------------------------------------------------
-    // Bedroom
+    // The tower room
     // ---------------------------------------------------------------------
 
-    static void BuildRoom(Mats m)
+    static void BuildTower(Mats m)
     {
-        var room = new GameObject("Room").transform;
+        var tower = new GameObject("Tower").transform;
+        var rnd = new System.Random(3);
+        float Rn(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
 
-        // Inner space: x -3..3, z -3.5..4, height 3.6. Window on the +Z wall.
-        const float h = 3.6f, t = 0.2f;
-        Box("Floor", room, new Vector3(0f, FloorTop - 0.06f, 0.25f), new Vector3(6.4f, 0.12f, 7.9f), m.woodDark);
-        Box("Ceiling", room, new Vector3(0f, h + t * 0.5f, 0.25f), new Vector3(6.4f, t, 7.9f), m.wall);
-        Box("Wall_Back", room, new Vector3(0f, h * 0.5f, -3.5f - t * 0.5f), new Vector3(6.4f, h, t), m.wall);
-        Box("Wall_Left", room, new Vector3(-3f - t * 0.5f, h * 0.5f, 0.25f), new Vector3(t, h, 7.9f), m.wall);
-        Box("Wall_Right", room, new Vector3(3f + t * 0.5f, h * 0.5f, 0.25f), new Vector3(t, h, 7.9f), m.wall);
+        float outer = R + T;
+        float segWidth = 2f * (R + T * 0.5f) * Mathf.Tan(Mathf.PI / Sides) + 0.08f;
 
-        // Front wall with the window opening: x -1.3..1.3, y 0.55..2.8
-        const float wz = 4f + t * 0.5f, wx = 1.3f, wy0 = 0.55f, wy1 = 2.8f;
-        Box("Wall_Front_L", room, new Vector3(-(3f + t + wx) * 0.5f, h * 0.5f, wz), new Vector3(3f + t - wx, h, t), m.wall);
-        Box("Wall_Front_R", room, new Vector3((3f + t + wx) * 0.5f, h * 0.5f, wz), new Vector3(3f + t - wx, h, t), m.wall);
-        Box("Wall_Front_Bottom", room, new Vector3(0f, wy0 * 0.5f, wz), new Vector3(wx * 2f, wy0, t), m.wall);
-        Box("Wall_Front_Top", room, new Vector3(0f, (wy1 + h) * 0.5f, wz), new Vector3(wx * 2f, h - wy1, t), m.wall);
+        // Walls: a ring of stone segments, the one facing +Z has the window.
+        var walls = new GameObject("Walls").transform;
+        walls.SetParent(tower);
+        for (int i = 0; i < Sides; i++)
+        {
+            float yaw = i * 360f / Sides;
+            var seg = new GameObject("Wall_" + i).transform;
+            seg.SetParent(walls);
+            seg.SetPositionAndRotation(new Vector3(0f, E + H * 0.5f, 0f) + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * (R + T * 0.5f),
+                Quaternion.Euler(0f, yaw, 0f));
+            var mat = i % 3 == 1 ? m.mossStone : m.stone;
 
-        // Window frame
-        const float f = 0.08f;
-        Box("Frame_Sill", room, new Vector3(0f, wy0, wz - 0.05f), new Vector3(wx * 2f + 0.3f, f, t + 0.25f), m.wood);
-        Box("Frame_Top", room, new Vector3(0f, wy1, wz), new Vector3(wx * 2f + 0.2f, f, t + 0.06f), m.wood);
-        Box("Frame_L", room, new Vector3(-wx, (wy0 + wy1) * 0.5f, wz), new Vector3(f, wy1 - wy0, t + 0.06f), m.wood);
-        Box("Frame_R", room, new Vector3(wx, (wy0 + wy1) * 0.5f, wz), new Vector3(f, wy1 - wy0, t + 0.06f), m.wood);
+            if (i != 0)
+            {
+                BoxLocal("Stone", seg, Vector3.zero, new Vector3(segWidth, H, T), mat);
+                continue;
+            }
 
-        // Bed: x -0.7..0.7, z -2.7..-0.5
+            float side = segWidth * 0.5f - WinHalf;
+            BoxLocal("Left", seg, new Vector3(-(WinHalf + side * 0.5f), 0f, 0f), new Vector3(side, H, T), mat);
+            BoxLocal("Right", seg, new Vector3(WinHalf + side * 0.5f, 0f, 0f), new Vector3(side, H, T), mat);
+            BoxLocal("Below", seg, new Vector3(0f, -H * 0.5f + WinBottom * 0.5f, 0f), new Vector3(WinHalf * 2f, WinBottom, T), mat);
+            BoxLocal("Above", seg, new Vector3(0f, (WinTop + H) * 0.5f - H * 0.5f, 0f), new Vector3(WinHalf * 2f, H - WinTop, T), mat);
+            BoxLocal("Sill", seg, new Vector3(0f, -H * 0.5f + WinBottom, -0.06f), new Vector3(WinHalf * 2f + 0.3f, 0.08f, T + 0.22f), m.stoneLight);
+            BoxLocal("Lintel", seg, new Vector3(0f, -H * 0.5f + WinTop, 0f), new Vector3(WinHalf * 2f + 0.3f, 0.12f, T + 0.08f), m.stoneLight);
+        }
+
+        // Floor, ceiling, roof and the tower trunk down to the glade.
+        Disc("Floor", tower, new Vector3(0f, E - 0.1f, 0f), outer * 2f, 0.1f, m.stoneDark);
+        Disc("Ceiling", tower, new Vector3(0f, E + H + 0.1f, 0f), outer * 2f, 0.1f, m.stoneDark);
+        Disc("Roof", tower, new Vector3(0f, E + H + 0.35f, 0f), outer * 2f + 0.6f, 0.15f, m.mossStone);
+        Disc("Trunk", tower, new Vector3(0f, (E - 0.2f) * 0.5f, 0f), outer * 2f, (E - 0.2f) * 0.5f, m.stone);
+
+        // Bed
         var bed = new GameObject("Bed").transform;
-        bed.SetParent(room);
-        Box("Bed_Frame", bed, new Vector3(0f, 0.25f, -1.6f), new Vector3(1.4f, 0.45f, 2.2f), m.wood);
-        Box("Bed_Headboard", bed, new Vector3(0f, 0.7f, -2.72f), new Vector3(1.5f, 1.1f, 0.12f), m.wood);
-        Box("Mattress", bed, new Vector3(0f, MattressTop - 0.09f, -1.6f), new Vector3(1.3f, 0.18f, 2.1f), m.mattress);
-        Box("Pillow", bed, new Vector3(0f, MattressTop + 0.08f, -2.4f), new Vector3(0.9f, 0.16f, 0.4f), m.mattress);
-        Box("Blanket", bed, new Vector3(0f, MattressTop + 0.02f, -0.95f), new Vector3(1.36f, 0.05f, 0.9f), m.blanket);
+        bed.SetParent(tower);
+        Box("Bed_Frame", bed, new Vector3(0f, E + 0.25f, -1.5f), new Vector3(1.4f, 0.45f, 2.1f), m.wood);
+        Box("Bed_Headboard", bed, new Vector3(0f, E + 0.7f, -2.6f), new Vector3(1.5f, 1.1f, 0.12f), m.wood);
+        Box("Mattress", bed, new Vector3(0f, E + MattressTop - 0.09f, -1.5f), new Vector3(1.3f, 0.18f, 2f), m.mattress);
+        Box("Pillow", bed, new Vector3(0f, E + MattressTop + 0.08f, -2.25f), new Vector3(0.9f, 0.16f, 0.4f), m.mattress);
+        Box("Blanket", bed, new Vector3(0f, E + MattressTop + 0.02f, -0.85f), new Vector3(1.36f, 0.05f, 0.85f), m.blanket);
 
-        Box("Rug", room, new Vector3(0f, FloorTop + 0.01f, 1.4f), new Vector3(2.2f, 0.02f, 2.6f), m.rug);
-        Box("Shelf", room, new Vector3(-2.75f, 1.6f, 1f), new Vector3(0.4f, 0.06f, 1.6f), m.wood);
-        Box("Nightstand", room, new Vector3(1.1f, 0.3f, -2.3f), new Vector3(0.5f, 0.6f, 0.5f), m.woodDark);
+        Disc("Rug", tower, new Vector3(0f, E + 0.005f, 0.9f), 2.4f, 0.005f, m.rug);
+        Box("Crate", tower, new Vector3(-2.1f, E + 0.25f, -1.8f), new Vector3(0.5f, 0.5f, 0.5f), m.woodDark);
+        Box("Crate_Small", tower, new Vector3(-2.15f, E + 0.68f, -1.75f), new Vector3(0.35f, 0.36f, 0.35f), m.wood);
 
-        // A bit of nature already creeping in
-        Prop("plant.fbx", room, new Vector3(-2.5f, FloorTop, 3.4f), 30f, 1.6f);
-        Prop("plant.fbx", room, new Vector3(2.5f, FloorTop, 3.4f), 200f, 1.3f);
-        Prop("flowers.fbx", room, new Vector3(-0.9f, wy0 + 0.04f, 4f), 0f, 0.5f);
-        Prop("mushrooms.fbx", room, new Vector3(0.9f, wy0 + 0.04f, 4f), 90f, 0.4f);
-        Prop("flowers-tall.fbx", room, new Vector3(-2.6f, 1.63f, 0.6f), 0f, 0.5f);
-        Prop("plant.fbx", room, new Vector3(2.4f, FloorTop, -3f), 120f, 1.2f);
+        // Nature reclaiming the room
+        var nature = new GameObject("Overgrowth").transform;
+        nature.SetParent(tower);
+        for (int i = 0; i < 10; i++)
+        {
+            float a = Rn(0f, 360f) * Mathf.Deg2Rad, d = Rn(2.3f, 3f);
+            var p = new Vector3(Mathf.Sin(a) * d, E + 0.006f, Mathf.Cos(a) * d);
+            Disc("Moss", nature, p, Rn(0.6f, 1.4f), 0.006f, m.moss);
+        }
+        for (int i = 0; i < 14; i++)
+        {
+            // vines hanging from the ceiling along the walls
+            float a = Rn(0f, 360f), len = Rn(0.6f, 2.2f);
+            if (Mathf.Abs(Mathf.DeltaAngle(a, 0f)) < 20f) continue; // keep the window clear
+            var p = Quaternion.Euler(0f, a, 0f) * Vector3.forward * (R - 0.08f);
+            var vine = Box("Vine", nature, new Vector3(p.x, E + H - len * 0.5f, p.z), new Vector3(0.06f, len, 0.06f), m.leaf);
+            vine.rotation = Quaternion.Euler(0f, a, Rn(-4f, 4f));
+        }
+        Prop("plant.fbx", nature, new Vector3(-2.4f, E, 1.6f), 30f, 1.6f);
+        Prop("plant.fbx", nature, new Vector3(2.4f, E, 1.5f), 200f, 1.4f);
+        Prop("plant.fbx", nature, new Vector3(2.2f, E, -1.9f), 120f, 1.2f);
+        Prop("flowers.fbx", nature, new Vector3(-0.48f, E + WinBottom + 0.04f, R + 0.1f), 0f, 0.5f);
+        Prop("flowers-tall.fbx", nature, new Vector3(0.48f, E + WinBottom + 0.04f, R + 0.1f), 90f, 0.45f);
+        Prop("mushrooms.fbx", nature, new Vector3(-1.6f, E, -2.6f), 40f, 0.6f);
+        Prop("mushrooms.fbx", nature, new Vector3(1.9f, E, 0.2f), 200f, 0.5f);
+        Prop("stones.fbx", nature, new Vector3(-2.6f, E, 0.2f), 0f, 0.8f);
+        Prop("flowers.fbx", nature, new Vector3(2.7f, E, 0.8f), 70f, 0.7f);
+
+        // Outside: vines climbing the trunk, bushes at its foot, plants on the roof
+        for (int i = 0; i < 16; i++)
+        {
+            float a = Rn(0f, 360f), len = Rn(3f, 12f);
+            var p = Quaternion.Euler(0f, a, 0f) * Vector3.forward * (outer + 0.04f);
+            var vine = Box("OuterVine", nature, new Vector3(p.x, Rn(len * 0.5f, E - len * 0.5f), p.z), new Vector3(0.18f, len, 0.06f), m.leaf);
+            vine.rotation = Quaternion.Euler(0f, a, Rn(-6f, 6f));
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            float a = i * 36f * Mathf.Deg2Rad;
+            Prop("plant.fbx", nature, new Vector3(Mathf.Sin(a) * (outer + 0.6f), 0f, Mathf.Cos(a) * (outer + 0.6f)), Rn(0f, 360f), Rn(2.5f, 4f));
+        }
+        for (int i = 0; i < 5; i++)
+        {
+            float a = Rn(0f, 360f) * Mathf.Deg2Rad, d = Rn(0.5f, outer - 0.4f);
+            Prop("plant.fbx", nature, new Vector3(Mathf.Sin(a) * d, E + H + 0.5f, Mathf.Cos(a) * d), Rn(0f, 360f), Rn(1.5f, 2.5f));
+        }
     }
 
     // ---------------------------------------------------------------------
-    // The huge world outside
+    // The glade below, reclaimed by nature
     // ---------------------------------------------------------------------
 
-    static void BuildWorld(Mats m)
+    static void BuildGlade(Mats m)
     {
-        var world = new GameObject("World").transform;
+        var glade = new GameObject("Glade").transform;
         var rnd = new System.Random(7);
-        float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
-
-        Box("Ground", world, new Vector3(0f, -0.5f, 0f), new Vector3(1000f, 1f, 1000f), m.grass);
-
-        // Just outside the window: flowers and mushrooms that are already big for the mascot
-        var near = new GameObject("Near").transform;
-        near.SetParent(world);
-        for (int i = 0; i < 10; i++)
-            Prop(i % 3 == 0 ? "mushrooms.fbx" : "flowers-tall.fbx", near, new Vector3(R(-9f, 9f), 0f, R(6f, 14f)), R(0f, 360f), R(3f, 5f));
-        for (int i = 0; i < 4; i++)
-            Prop("stones.fbx", near, new Vector3(R(-8f, 8f), 0f, R(6f, 12f)), R(0f, 360f), R(2f, 4f));
-
-        // Giant trees in front of the window
-        var trees = new GameObject("GiantTrees").transform;
-        trees.SetParent(world);
-        for (int i = 0; i < 20; i++)
+        float Rn(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+        Vector3 Around(Vector3 c, float r0, float r1)
         {
-            float a = R(-70f, 70f) * Mathf.Deg2Rad, d = R(25f, 230f);
-            Prop(i % 3 == 0 ? "tree-pine.fbx" : "tree.fbx", trees, new Vector3(Mathf.Sin(a) * d, 0f, Mathf.Cos(a) * d + 6f), R(0f, 360f), R(14f, 38f));
-        }
-        // ...and some all around the house
-        for (int i = 0; i < 10; i++)
-        {
-            float a = R(0f, 360f) * Mathf.Deg2Rad, d = R(30f, 120f);
-            Prop("tree.fbx", trees, new Vector3(Mathf.Sin(a) * d, 0f, Mathf.Cos(a) * d), R(0f, 360f), R(12f, 30f));
+            float a = Rn(0f, 360f) * Mathf.Deg2Rad, d = Rn(r0, r1);
+            return c + new Vector3(Mathf.Sin(a) * d, 0f, Mathf.Cos(a) * d);
         }
 
-        // Overgrown ruins: giant broken columns, tilted, with plants on top
+        Box("Ground", glade, new Vector3(0f, -0.5f, 0f), new Vector3(1000f, 1f, 1000f), m.grass);
+        Disc("Clearing", glade, GladeCenter + Vector3.up * 0.01f, 38f, 0.01f, m.grassLight);
+        var pond = Disc("Pond", glade, GladeCenter + new Vector3(7f, 0.03f, 6f), 10f, 0.02f, m.water);
+        pond.localScale = new Vector3(10f, 0.02f, 7f);
+
+        // Flowers everywhere in the clearing
+        var flowers = new GameObject("Flowers").transform;
+        flowers.SetParent(glade);
+        string[] small = { "flowers.fbx", "flowers-tall.fbx", "flowers.fbx", "mushrooms.fbx" };
+        for (int i = 0; i < 60; i++)
+            Prop(small[i % small.Length], flowers, Around(GladeCenter, 0f, 17f), Rn(0f, 360f), Rn(1.2f, 2.4f));
+
+        // Ruins at the edge of the clearing: broken, tilted, mossy columns
         var ruins = new GameObject("Ruins").transform;
-        ruins.SetParent(world);
-        for (int i = 0; i < 9; i++)
-        {
-            float a = R(-60f, 60f) * Mathf.Deg2Rad, d = R(35f, 190f);
-            var basePos = new Vector3(Mathf.Sin(a) * d, 0f, Mathf.Cos(a) * d + 6f);
-            float height = R(18f, 55f), width = R(5f, 8f);
-            var col = Column("Column_" + i, ruins, basePos, width, height, i % 2 == 0 ? m.stone : m.mossStone);
-            col.rotation = Quaternion.Euler(R(-16f, 16f), R(0f, 360f), R(-16f, 16f));
-            var top = col.TransformPoint(new Vector3(0f, 1f, 0f));
-            Prop("plant.fbx", ruins, top, R(0f, 360f), width * 1.6f);
-        }
-
-        // Two giant arches
-        ArchAt(ruins, new Vector3(-30f, 0f, 70f), 18f, 34f, m);
-        ArchAt(ruins, new Vector3(45f, 0f, 120f), 24f, 46f, m);
-
-        // Giant rocks
+        ruins.SetParent(glade);
         for (int i = 0; i < 7; i++)
         {
-            float a = R(-80f, 80f) * Mathf.Deg2Rad, d = R(20f, 150f);
-            Prop("rocks.fbx", world, new Vector3(Mathf.Sin(a) * d, 0f, Mathf.Cos(a) * d + 6f), R(0f, 360f), R(10f, 28f));
+            float a = (i * 51f + Rn(-10f, 10f)) * Mathf.Deg2Rad, d = Rn(13f, 19f);
+            var basePos = GladeCenter + new Vector3(Mathf.Sin(a) * d, -0.3f, Mathf.Cos(a) * d);
+            float height = Rn(2.5f, 8f), width = Rn(1.1f, 1.7f);
+            var col = Column("Column_" + i, ruins, basePos, width, height, i % 2 == 0 ? m.stone : m.mossStone);
+            col.rotation = Quaternion.Euler(Rn(-14f, 14f), Rn(0f, 360f), Rn(-14f, 14f));
+            Prop("plant.fbx", ruins, col.TransformPoint(new Vector3(0f, 1f, 0f)), Rn(0f, 360f), width * 1.2f);
         }
+        ArchAt(ruins, GladeCenter + new Vector3(-9f, 0f, 12f), 6f, 6.5f, m);
+        for (int i = 0; i < 9; i++)
+            Prop(i % 2 == 0 ? "rocks.fbx" : "stones.fbx", ruins, Around(GladeCenter, 10f, 22f), Rn(0f, 360f), Rn(2f, 5f));
+
+        // A ring of trees around the clearing, and a forest all around the tower
+        var trees = new GameObject("Trees").transform;
+        trees.SetParent(glade);
+        for (int i = 0; i < 45; i++)
+            Prop(i % 4 == 0 ? "tree-pine.fbx" : "tree.fbx", trees, Around(GladeCenter, 21f, 75f), Rn(0f, 360f), Rn(7f, 13f));
+        for (int i = 0; i < 30; i++)
+        {
+            var p = Around(Vector3.zero, 9f, 60f);
+            if ((p - GladeCenter).magnitude < 21f) continue;
+            Prop("tree.fbx", trees, p, Rn(0f, 360f), Rn(7f, 12f));
+        }
+
+        // Red butterflies: a big swarm over the glade and a few by the window
+        var red = Unlit("ButterflyRed", new Color(0.92f, 0.12f, 0.1f));
+        Swarm("Butterflies_Glade", glade, GladeCenter, red, 24, 9f, 1.6f, 0.45f);
+        Swarm("Butterflies_Window", glade, new Vector3(0f, E - 1.2f, 6.5f), red, 6, 2.5f, 1.2f, 0.22f);
+    }
+
+    static void Swarm(string name, Transform parent, Vector3 center, Material mat, int count, float radius, float height, float size)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent);
+        go.transform.position = center;
+        var b = go.AddComponent<Butterflies>();
+        b.wingMaterial = mat;
+        b.count = count;
+        b.radius = radius;
+        b.height = height;
+        b.wingSize = size;
     }
 
     static void ArchAt(Transform parent, Vector3 center, float span, float height, Mats m)
     {
         var arch = new GameObject("Arch").transform;
         arch.SetParent(parent);
-        arch.position = center;
-        arch.rotation = Quaternion.Euler(0f, 15f, 0f);
-        const float w = 6f;
+        arch.SetPositionAndRotation(center, Quaternion.Euler(0f, 25f, 0f));
+        const float w = 1.4f;
         var l = Column("Pillar_L", arch, Vector3.zero, w, height, m.stone);
         l.localPosition = new Vector3(-span * 0.5f, height * 0.5f, 0f);
-        var r = Column("Pillar_R", arch, Vector3.zero, w, height * 0.8f, m.mossStone); // broken one
-        r.localPosition = new Vector3(span * 0.5f, height * 0.4f, 0f);
-        var lintel = Box("Lintel", arch, Vector3.zero, new Vector3(span + w * 1.4f, w * 0.8f, w), m.stone);
-        lintel.localPosition = new Vector3(-2f, height + w * 0.2f, 0f);
-        lintel.localRotation = Quaternion.Euler(0f, 0f, -6f);
-        Prop("plant.fbx", arch, arch.TransformPoint(new Vector3(-span * 0.5f, height + w * 0.6f, 0f)), 0f, 9f);
-        Prop("flowers-tall.fbx", arch, arch.TransformPoint(new Vector3(span * 0.5f, height * 0.8f, 0f)), 0f, 8f);
+        var r = Column("Pillar_R", arch, Vector3.zero, w, height * 0.7f, m.mossStone); // broken one
+        r.localPosition = new Vector3(span * 0.5f, height * 0.35f, 0f);
+        var lintel = Box("Lintel", arch, Vector3.zero, new Vector3(span * 0.75f, w * 0.7f, w), m.stone);
+        lintel.localPosition = new Vector3(-span * 0.15f, height + w * 0.3f, 0f);
+        lintel.localRotation = Quaternion.Euler(0f, 0f, -5f);
+        Prop("plant.fbx", arch, arch.TransformPoint(new Vector3(-span * 0.4f, height + w * 0.65f, 0f)), 0f, 2.2f);
+        Prop("flowers-tall.fbx", arch, arch.TransformPoint(new Vector3(span * 0.5f, height * 0.7f, 0f)), 0f, 1.6f);
     }
 
     // ---------------------------------------------------------------------
-    // Mascot
+    // Mascot: stand-in built from primitives
     // ---------------------------------------------------------------------
 
-    static Transform BuildMascot(GameObject model, out float depth)
+    static Transform BuildMascot(Mats m, out Transform spyglass, out Transform pocket, out Transform eye)
     {
         var root = new GameObject("Mascot").transform;
-        depth = 0.6f;
-        if (model == null)
-        {
-            Debug.LogWarning("[ABI] Placeholder mascot not found at " + PlaceholderMascotPath + ". Using a capsule.");
-            var capsule = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            Object.DestroyImmediate(capsule.GetComponent<Collider>());
-            capsule.name = "Model";
-            capsule.transform.SetParent(root, false);
-            capsule.transform.localScale = new Vector3(0.6f, 0.5f, 0.6f);
-            capsule.transform.localPosition = new Vector3(0f, 0.5f, 0f);
-            return root;
-        }
-        depth = FitModel(model, root);
+        var model = new GameObject("Model").transform;
+        model.SetParent(root, false);
+
+        // Faces +Z, feet at y = 0, about 0.9 m tall.
+        Part("Body", model, PrimitiveType.Sphere, new Vector3(0f, 0.47f, 0f), new Vector3(0.8f, 0.78f, 0.78f), m.white);
+        Part("Hood", model, PrimitiveType.Sphere, new Vector3(0f, 0.62f, -0.07f), new Vector3(0.86f, 0.68f, 0.8f), m.hood);
+        Part("HoodTip", model, PrimitiveType.Sphere, new Vector3(0f, 0.9f, -0.22f), new Vector3(0.22f, 0.22f, 0.22f), m.hood);
+        Part("Scarf", model, PrimitiveType.Cylinder, new Vector3(0f, 0.3f, 0f), new Vector3(0.82f, 0.05f, 0.82f), m.scarf);
+        Part("ScarfTail", model, PrimitiveType.Cube, new Vector3(0.2f, 0.19f, 0.36f), new Vector3(0.13f, 0.24f, 0.05f), m.scarf)
+            .localRotation = Quaternion.Euler(0f, 0f, 12f);
+        Part("Backpack", model, PrimitiveType.Cube, new Vector3(0f, 0.45f, -0.42f), new Vector3(0.46f, 0.46f, 0.22f), m.backpack);
+        Part("BackpackFlap", model, PrimitiveType.Cube, new Vector3(0f, 0.6f, -0.535f), new Vector3(0.44f, 0.18f, 0.03f), m.backpackDark);
+        Part("Boot_L", model, PrimitiveType.Sphere, new Vector3(-0.16f, 0.07f, 0.06f), new Vector3(0.24f, 0.15f, 0.32f), m.boots);
+        Part("Boot_R", model, PrimitiveType.Sphere, new Vector3(0.16f, 0.07f, 0.06f), new Vector3(0.24f, 0.15f, 0.32f), m.boots);
+        Part("Arm_L", model, PrimitiveType.Sphere, new Vector3(-0.39f, 0.36f, 0.06f), new Vector3(0.16f, 0.2f, 0.16f), m.white);
+        Part("Arm_R", model, PrimitiveType.Sphere, new Vector3(0.39f, 0.36f, 0.06f), new Vector3(0.16f, 0.2f, 0.16f), m.white);
+        Part("Eye_L", model, PrimitiveType.Sphere, new Vector3(-0.12f, 0.5f, 0.37f), new Vector3(0.075f, 0.09f, 0.05f), m.eyes);
+        Part("Eye_R", model, PrimitiveType.Sphere, new Vector3(0.12f, 0.5f, 0.37f), new Vector3(0.075f, 0.09f, 0.05f), m.eyes);
+        Part("Cheek_L", model, PrimitiveType.Sphere, new Vector3(-0.2f, 0.42f, 0.34f), new Vector3(0.08f, 0.04f, 0.02f), m.cheeks);
+        Part("Cheek_R", model, PrimitiveType.Sphere, new Vector3(0.2f, 0.42f, 0.34f), new Vector3(0.08f, 0.04f, 0.02f), m.cheeks);
+        Part("Pocket", model, PrimitiveType.Cube, new Vector3(0.3f, 0.24f, 0.2f), new Vector3(0.14f, 0.12f, 0.03f), m.backpack)
+            .localRotation = Quaternion.Euler(0f, 35f, 0f);
+
+        // Spyglass (brass), held at the eye during the sequence. Its long axis is local +Y.
+        spyglass = new GameObject("Spyglass").transform;
+        spyglass.SetParent(root, false);
+        Part("Tube_Wide", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, 0f), new Vector3(0.085f, 0.09f, 0.085f), m.brass);
+        Part("Tube_Narrow", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.05f, 0f), new Vector3(0.06f, 0.08f, 0.06f), m.brass);
+        Part("Ring", spyglass, PrimitiveType.Cylinder, new Vector3(0f, 0.3f, 0f), new Vector3(0.1f, 0.015f, 0.1f), m.brassDark);
+
+        pocket = MakePose("Spyglass_Pocket", root, Vector3.zero, Quaternion.identity);
+        pocket.localPosition = new Vector3(0.3f, 0.2f, 0.2f);
+        pocket.localRotation = Quaternion.identity;
+        eye = MakePose("Spyglass_Eye", root, Vector3.zero, Quaternion.identity);
+        eye.localPosition = new Vector3(0.12f, 0.5f, 0.42f);
+        eye.localRotation = Quaternion.Euler(90f, 0f, 0f); // long axis forward
+        spyglass.localPosition = pocket.localPosition;
+        spyglass.gameObject.SetActive(false);
+
         return root;
     }
 
-    /// <summary>Instantiates the model under root (root must be at the origin, unrotated),
-    /// scales it to MascotHeight and moves it so the root pivot is at its feet. Returns its depth.</summary>
-    static float FitModel(GameObject model, Transform root)
+    static Transform Part(string name, Transform parent, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat)
     {
-        var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
-        go.name = "Model";
-        go.transform.SetParent(root, false);
-        go.transform.localPosition = Vector3.zero;
+        var go = GameObject.CreatePrimitive(type);
+        go.name = name;
+        Object.DestroyImmediate(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPos;
+        go.transform.localScale = localScale;
+        go.GetComponent<Renderer>().sharedMaterial = mat;
+        return go.transform;
+    }
 
-        var renderers = go.GetComponentsInChildren<Renderer>();
-        if (renderers.Length == 0) return 0.6f;
+    /// <summary>Scales a model to the given height and moves it so its parent's pivot is at its feet.
+    /// The parent must be at the origin, unrotated.</summary>
+    static void FitToHeight(Transform model, float height)
+    {
+        model.localPosition = Vector3.zero;
+        var renderers = model.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0) return;
         var b = renderers[0].bounds;
         foreach (var r in renderers) b.Encapsulate(r.bounds);
+        float s = b.size.y > 0.0001f ? height / b.size.y : 1f;
+        model.localScale = model.localScale * s;
+        model.localPosition = new Vector3(-b.center.x, -b.min.y, -b.center.z) * s;
+    }
 
-        float s = b.size.y > 0.0001f ? MascotHeight / b.size.y : 1f;
-        go.transform.localScale = go.transform.localScale * s;
-        go.transform.localPosition = new Vector3(-b.center.x, -b.min.y, -b.center.z) * s;
-        return b.size.z * s;
+    /// <summary>How far above the mattress the root must sit when lying on its back
+    /// (the distance from the pivot to the back of the model). Root must be at the origin, unrotated.</summary>
+    static float LyingLift(Transform root)
+    {
+        var model = root.Find("Model");
+        if (model == null) return 0.4f;
+        var renderers = model.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0) return 0.4f;
+        var b = renderers[0].bounds;
+        foreach (var r in renderers) b.Encapsulate(r.bounds);
+        return Mathf.Max(0.05f, -b.min.z);
     }
 
     // ---------------------------------------------------------------------
     // Cameras and post-processing
     // ---------------------------------------------------------------------
 
-    static Camera BuildMainCamera(Transform parent)
+    static CinemachineBrain BuildMainCamera(Transform parent)
     {
         var go = new GameObject("Main Camera");
         go.tag = "MainCamera";
@@ -383,7 +521,7 @@ public static class IntroSceneBuilder
 
         var brain = go.AddComponent<CinemachineBrain>();
         brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.EaseInOut, 2.5f);
-        return cam;
+        return brain;
     }
 
     static GameObject Shot(string name, Transform parent, Vector3 position, Vector3 lookAt)
@@ -407,35 +545,64 @@ public static class IntroSceneBuilder
         tonemap.mode.Override(TonemappingMode.ACES);
 
         var bloom = profile.Add<Bloom>(true);
-        bloom.threshold.Override(0.85f);
-        bloom.intensity.Override(0.9f);
-        bloom.scatter.Override(0.75f);
+        bloom.threshold.Override(1.1f);
+        bloom.intensity.Override(0.3f);
+        bloom.scatter.Override(0.7f);
 
         var color = profile.Add<ColorAdjustments>(true);
-        color.postExposure.Override(0.3f);
-        color.contrast.Override(-8f);
-        color.saturation.Override(18f);
-        color.colorFilter.Override(new Color(1f, 0.97f, 0.9f));
+        color.saturation.Override(8f);
+        color.contrast.Override(5f);
+
+        var white = profile.Add<WhiteBalance>(true);
+        white.temperature.Override(10f);
 
         var vignette = profile.Add<Vignette>(true);
-        vignette.intensity.Override(0.28f);
+        vignette.intensity.Override(0.25f);
         vignette.smoothness.Override(0.5f);
 
         foreach (var component in profile.components)
             AssetDatabase.AddObjectToAsset(component, profile);
         EditorUtility.SetDirty(profile);
 
-        var volumeGo = new GameObject("Post Processing");
-        var volume = volumeGo.AddComponent<Volume>();
+        var volume = new GameObject("Post Processing").AddComponent<Volume>();
         volume.isGlobal = true;
         volume.sharedProfile = profile;
     }
 
+    /// <summary>Black texture with a soft round hole, used as the spyglass view overlay.</summary>
+    static Sprite BuildSpyglassMask()
+    {
+        string path = OutFolder + "/SpyglassMask.png";
+        const int size = 512;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
+            float d = Mathf.Sqrt(dx * dx + dy * dy);
+            float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.86f, 0.98f, d));
+            pixels[y * size + x] = new Color32(0, 0, 0, (byte)(a * 255f));
+        }
+        tex.SetPixels32(pixels);
+        tex.Apply();
+        File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+
+        AssetDatabase.ImportAsset(path);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        importer.textureType = TextureImporterType.Sprite;
+        importer.alphaIsTransparency = true;
+        importer.mipmapEnabled = false;
+        importer.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+
     // ---------------------------------------------------------------------
-    // UI
+    // UI: visual novel dialogue box, spyglass overlay, fade, title
     // ---------------------------------------------------------------------
 
-    static void BuildUI(IntroSequence seq)
+    static void BuildUI(IntroSequence seq, Sprite spyglassMask)
     {
         var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
 
@@ -448,29 +615,43 @@ public static class IntroSceneBuilder
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
 
-        // Dialogue box (drawn first, so the fade covers it)
-        var box = MakeRect("Dialogue", canvasGo.transform, new Vector2(0.12f, 0.04f), new Vector2(0.88f, 0.27f));
-        box.gameObject.AddComponent<Image>().color = new Color(0.07f, 0.1f, 0.08f, 0.86f);
-        seq.dialogueGroup = box.gameObject.AddComponent<CanvasGroup>();
+        // Spyglass view: round hole in the middle, black bars on the sides
+        var spy = MakeRect("SpyglassView", canvasGo.transform, Vector2.zero, Vector2.one);
+        seq.spyglassOverlay = spy.gameObject.AddComponent<CanvasGroup>();
+        seq.spyglassOverlay.blocksRaycasts = false;
+        var circle = MakeRect("Lens", spy, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+        circle.sizeDelta = new Vector2(1080f, 1080f);
+        var lens = circle.gameObject.AddComponent<Image>();
+        lens.sprite = spyglassMask;
+        lens.raycastTarget = false;
+        Fill(MakeRect("BarLeft", spy, new Vector2(0f, 0f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(-539f, 0f)), Color.black);
+        Fill(MakeRect("BarRight", spy, new Vector2(0.5f, 0f), new Vector2(1f, 1f), new Vector2(539f, 0f), Vector2.zero), Color.black);
 
-        var speaker = MakeRect("Speaker", box, new Vector2(0f, 1f), new Vector2(0f, 1f));
+        // Visual novel dialogue box
+        var box = MakeRect("DialogueBox", canvasGo.transform, new Vector2(0.1f, 0.04f), new Vector2(0.9f, 0.26f));
+        Fill(box, new Color(0.11f, 0.09f, 0.08f, 0.88f));
+        seq.dialogueGroup = box.gameObject.AddComponent<CanvasGroup>();
+        Fill(MakeRect("TopLine", box, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -4f), Vector2.zero), new Color(0.93f, 0.74f, 0.4f));
+
+        var speaker = MakeRect("NameTag", box, new Vector2(0f, 1f), new Vector2(0f, 1f));
         speaker.pivot = new Vector2(0f, 0f);
-        speaker.sizeDelta = new Vector2(420f, 64f);
-        speaker.anchoredPosition = new Vector2(24f, -8f);
-        speaker.gameObject.AddComponent<Image>().color = new Color(0.93f, 0.72f, 0.33f, 1f);
+        speaker.sizeDelta = new Vector2(380f, 60f);
+        speaker.anchoredPosition = new Vector2(30f, -6f);
+        Fill(speaker, new Color(0.93f, 0.74f, 0.4f));
+        seq.speakerPanel = speaker.gameObject;
         seq.speakerText = Label(MakeRect("Name", speaker, Vector2.zero, Vector2.one, new Vector2(20f, 0f), new Vector2(-20f, 0f)),
-            "Mascotte", 38f, TextAlignmentOptions.Left, new Color(0.12f, 0.1f, 0.06f), font);
+            "", 34f, TextAlignmentOptions.Left, new Color(0.16f, 0.11f, 0.06f), font);
         seq.speakerText.fontStyle = FontStyles.Bold;
 
-        seq.bodyText = Label(MakeRect("Body", box, Vector2.zero, Vector2.one, new Vector2(40f, 40f), new Vector2(-40f, -30f)),
-            "", 40f, TextAlignmentOptions.TopLeft, new Color(0.96f, 0.95f, 0.9f), font);
+        seq.bodyText = Label(MakeRect("Body", box, Vector2.zero, Vector2.one, new Vector2(48f, 40f), new Vector2(-48f, -36f)),
+            "", 44f, TextAlignmentOptions.TopLeft, new Color(0.98f, 0.96f, 0.9f), font);
 
-        seq.hintText = Label(MakeRect("Hint", box, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-460f, 10f), new Vector2(-24f, 56f)),
-            "Spazio / Click  >", 26f, TextAlignmentOptions.BottomRight, new Color(0.93f, 0.72f, 0.33f), font);
+        seq.hintText = Label(MakeRect("Hint", box, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-420f, 12f), new Vector2(-28f, 56f)),
+            "Space / Click  >", 26f, TextAlignmentOptions.BottomRight, new Color(0.93f, 0.74f, 0.4f), font);
 
         // Fade to/from black
         var fade = MakeRect("Fade", canvasGo.transform, Vector2.zero, Vector2.one);
-        fade.gameObject.AddComponent<Image>().color = Color.black;
+        Fill(fade, Color.black);
         seq.fade = fade.gameObject.AddComponent<CanvasGroup>();
         seq.fade.blocksRaycasts = false;
 
@@ -478,11 +659,16 @@ public static class IntroSceneBuilder
         var title = MakeRect("Title", canvasGo.transform, Vector2.zero, Vector2.one);
         seq.titleGroup = title.gameObject.AddComponent<CanvasGroup>();
         seq.titleGroup.alpha = 0f;
-        var titleText = Label(MakeRect("Name", title, new Vector2(0f, 0.45f), new Vector2(1f, 0.65f)),
+        var titleText = Label(MakeRect("Name", title, new Vector2(0f, 0.42f), new Vector2(1f, 0.62f)),
             "ABI.change", 140f, TextAlignmentOptions.Center, new Color(0.95f, 0.85f, 0.6f), font);
         titleText.fontStyle = FontStyles.Bold;
-        Label(MakeRect("Tagline", title, new Vector2(0f, 0.36f), new Vector2(1f, 0.45f)),
-            "Il mondo è più grande di quanto pensi", 44f, TextAlignmentOptions.Center, new Color(0.85f, 0.88f, 0.82f), font);
+    }
+
+    static void Fill(RectTransform rt, Color color)
+    {
+        var img = rt.gameObject.AddComponent<Image>();
+        img.color = color;
+        img.raycastTarget = false;
     }
 
     static RectTransform MakeRect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax)
@@ -515,23 +701,40 @@ public static class IntroSceneBuilder
     }
 
     // ---------------------------------------------------------------------
-    // Small helpers
+    // Materials and geometry helpers
     // ---------------------------------------------------------------------
 
     class Mats
     {
-        public readonly Material wall = Lit("Wall", new Color(0.86f, 0.78f, 0.66f));
+        public readonly Material stone = Lit("Stone", new Color(0.66f, 0.62f, 0.55f));
+        public readonly Material stoneLight = Lit("StoneLight", new Color(0.78f, 0.74f, 0.66f));
+        public readonly Material stoneDark = Lit("StoneDark", new Color(0.42f, 0.38f, 0.33f));
+        public readonly Material mossStone = Lit("MossStone", new Color(0.47f, 0.53f, 0.36f));
+        public readonly Material moss = Lit("Moss", new Color(0.32f, 0.5f, 0.22f));
+        public readonly Material leaf = Lit("Leaf", new Color(0.26f, 0.48f, 0.2f));
         public readonly Material wood = Lit("Wood", new Color(0.55f, 0.36f, 0.22f));
         public readonly Material woodDark = Lit("WoodDark", new Color(0.36f, 0.24f, 0.16f));
         public readonly Material mattress = Lit("Mattress", new Color(0.93f, 0.91f, 0.86f));
-        public readonly Material blanket = Lit("Blanket", new Color(0.33f, 0.53f, 0.72f));
-        public readonly Material rug = Lit("Rug", new Color(0.72f, 0.38f, 0.3f));
-        public readonly Material grass = Lit("Grass", new Color(0.36f, 0.55f, 0.26f));
-        public readonly Material stone = Lit("Stone", new Color(0.64f, 0.62f, 0.56f));
-        public readonly Material mossStone = Lit("MossStone", new Color(0.45f, 0.53f, 0.37f));
+        public readonly Material blanket = Lit("Blanket", new Color(0.78f, 0.45f, 0.35f));
+        public readonly Material rug = Lit("Rug", new Color(0.62f, 0.32f, 0.28f));
+        public readonly Material grass = Lit("Grass", new Color(0.33f, 0.55f, 0.24f));
+        public readonly Material grassLight = Lit("GrassLight", new Color(0.46f, 0.66f, 0.3f));
+        public readonly Material water = Lit("Water", new Color(0.3f, 0.55f, 0.62f), 0.85f);
+
+        // Mascot
+        public readonly Material white = Lit("MascotWhite", new Color(0.97f, 0.96f, 0.94f), 0.3f);
+        public readonly Material hood = Lit("MascotHood", new Color(0.62f, 0.82f, 0.96f), 0.2f);
+        public readonly Material scarf = Lit("MascotScarf", new Color(0.56f, 0.34f, 0.76f));
+        public readonly Material backpack = Lit("MascotBackpack", new Color(0.13f, 0.6f, 0.57f));
+        public readonly Material backpackDark = Lit("MascotBackpackDark", new Color(0.08f, 0.44f, 0.42f));
+        public readonly Material boots = Lit("MascotBoots", new Color(0.46f, 0.29f, 0.16f));
+        public readonly Material eyes = Lit("MascotEyes", new Color(0.06f, 0.06f, 0.08f), 0.8f);
+        public readonly Material cheeks = Lit("MascotCheeks", new Color(0.96f, 0.6f, 0.64f));
+        public readonly Material brass = Lit("Brass", new Color(0.82f, 0.62f, 0.3f), 0.6f, 0.9f);
+        public readonly Material brassDark = Lit("BrassDark", new Color(0.55f, 0.4f, 0.2f), 0.5f, 0.9f);
     }
 
-    static Material Lit(string name, Color color)
+    static Material Lit(string name, Color color, float smoothness = 0.12f, float metallic = 0f)
     {
         string path = OutFolder + "/M_Intro_" + name + ".mat";
         var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -541,7 +744,23 @@ public static class IntroSceneBuilder
             AssetDatabase.CreateAsset(mat, path);
         }
         mat.SetColor("_BaseColor", color);
-        mat.SetFloat("_Smoothness", 0.12f);
+        mat.SetFloat("_Smoothness", smoothness);
+        mat.SetFloat("_Metallic", metallic);
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    static Material Unlit(string name, Color color)
+    {
+        string path = OutFolder + "/M_Intro_" + name + ".mat";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null)
+        {
+            mat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            AssetDatabase.CreateAsset(mat, path);
+        }
+        mat.SetColor("_BaseColor", color);
+        mat.SetFloat("_Cull", 0f); // wings are visible from both sides
         EditorUtility.SetDirty(mat);
         return mat;
     }
@@ -561,6 +780,29 @@ public static class IntroSceneBuilder
         go.transform.SetParent(parent);
         go.transform.position = position;
         go.transform.localScale = size;
+        go.GetComponent<Renderer>().sharedMaterial = mat;
+        return go.transform;
+    }
+
+    static Transform BoxLocal(string name, Transform parent, Vector3 localPosition, Vector3 size, Material mat)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = name;
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPosition;
+        go.transform.localScale = size;
+        go.GetComponent<Renderer>().sharedMaterial = mat;
+        return go.transform;
+    }
+
+    /// <summary>Flat cylinder. halfHeight is half its thickness.</summary>
+    static Transform Disc(string name, Transform parent, Vector3 center, float diameter, float halfHeight, Material mat)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        go.name = name;
+        go.transform.SetParent(parent);
+        go.transform.position = center;
+        go.transform.localScale = new Vector3(diameter, halfHeight, diameter);
         go.GetComponent<Renderer>().sharedMaterial = mat;
         return go.transform;
     }
@@ -601,9 +843,9 @@ public static class IntroSceneBuilder
     static void EnsureFolder(string path)
     {
         if (AssetDatabase.IsValidFolder(path)) return;
-        string parent = System.IO.Path.GetDirectoryName(path).Replace('\\', '/');
+        string parent = Path.GetDirectoryName(path).Replace('\\', '/');
         EnsureFolder(parent);
-        AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(path));
+        AssetDatabase.CreateFolder(parent, Path.GetFileName(path));
     }
 
     static void AddToBuildSettings(string path)
