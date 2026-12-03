@@ -3,6 +3,7 @@ using TMPro;
 using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
@@ -71,10 +72,16 @@ public class IntroSequence : MonoBehaviour
     [Tooltip("Must match the Default Blend time on the CinemachineBrain.")]
     public float cameraBlendTime = 2.5f;
     public float takeSpyglassTime = 0.8f;
-    public float spyglassViewTime = 5f;
+    public float spyglassViewTime = 3.5f;
     public float spyglassPanDegrees = 14f;
     public float turnTime = 0.7f;
     public float titleFadeTime = 1.5f;
+
+    [Header("World trailer (seen through the spyglass)")]
+    [Tooltip("Scene built by ABI > Build Trailer Scene. Leave empty to skip the trailer.")]
+    public string trailerScene = "Trailer_World";
+    public float spyglassZoomTime = 0.9f;
+    public float spyglassZoomScale = 3.6f;
 
     [Header("Gentle camera push (metres forward)")]
     public float bedPush = 0.5f;
@@ -83,6 +90,7 @@ public class IntroSequence : MonoBehaviour
 
     Vector3 _baseScale;
     bool _talking;
+    TrailerDirector _trailer;
 
     void Start()
     {
@@ -99,7 +107,22 @@ public class IntroSequence : MonoBehaviour
         SetAlpha(titleGroup, 0f);
         if (hintText != null) hintText.enabled = false;
 
+        StartCoroutine(LoadTrailer());
         StartCoroutine(Run());
+    }
+
+    /// <summary>Loads the trailer scene in the background, far away from the tower.</summary>
+    IEnumerator LoadTrailer()
+    {
+        if (string.IsNullOrEmpty(trailerScene)) yield break;
+        if (!Application.CanStreamedLevelBeLoaded(trailerScene))
+        {
+            Debug.LogWarning("[ABI] Trailer scene '" + trailerScene + "' is not in the build settings. Run ABI > Build Trailer Scene.");
+            yield break;
+        }
+        var op = SceneManager.LoadSceneAsync(trailerScene, LoadSceneMode.Additive);
+        while (op != null && !op.isDone) yield return null;
+        _trailer = Object.FindAnyObjectByType<TrailerDirector>();
     }
 
     IEnumerator Run()
@@ -135,9 +158,20 @@ public class IntroSequence : MonoBehaviour
         yield return Fade(fade, 1f, 0f, 0.4f);
         yield return new WaitForSeconds(spyglassViewTime);
 
-        // 6. Back inside, facing the mascot, which lowers the spyglass and turns around.
+        // 6. The circle zooms to full screen and the world trailer plays.
         yield return Fade(fade, 0f, 1f, 0.25f);
-        SetAlpha(spyglassOverlay, 0f);
+        if (_trailer != null)
+        {
+            yield return WithCut(() => { SetShot(null); _trailer.Begin(); });
+            yield return Fade(fade, 1f, 0f, 0.3f);
+            StartCoroutine(ZoomSpyglass());
+            yield return _trailer.Play();
+            yield return Fade(fade, 0f, 1f, 0.6f);
+            _trailer.Stop();
+        }
+        ResetSpyglassOverlay();
+
+        // 7. Back inside, facing the mascot, which lowers the spyglass and turns around.
         PutSpyglassAway();
         yield return CutTo(camFront);
         StartCoroutine(Push(camFront, frontPush, frontPushTime));
@@ -148,10 +182,10 @@ public class IntroSequence : MonoBehaviour
         yield return Squash(0.12f);
         yield return new WaitForSeconds(0.3f);
 
-        // 7. Visual novel dialogue.
+        // 8. Visual novel dialogue.
         yield return Dialogue();
 
-        // 8. Title card.
+        // 9. Title card.
         yield return Fade(fade, 0f, 1f, titleFadeTime);
         yield return Fade(titleGroup, 0f, 1f, titleFadeTime);
     }
@@ -379,13 +413,40 @@ public class IntroSequence : MonoBehaviour
     /// <summary>Switches shot with no blend (used behind a quick fade).</summary>
     IEnumerator CutTo(GameObject shot)
     {
-        if (brain == null) { SetShot(shot); yield break; }
+        return WithCut(() => SetShot(shot));
+    }
+
+    /// <summary>Runs a camera change with the brain set to cut instead of blend.</summary>
+    IEnumerator WithCut(System.Action change)
+    {
+        if (brain == null) { change(); yield break; }
         var previous = brain.DefaultBlend;
         brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
-        SetShot(shot);
+        change();
         yield return null;
         yield return null;
         brain.DefaultBlend = previous;
+    }
+
+    /// <summary>The spyglass circle grows until it fills the screen, then disappears.</summary>
+    IEnumerator ZoomSpyglass()
+    {
+        if (spyglassOverlay == null) yield break;
+        var rt = (RectTransform)spyglassOverlay.transform;
+        for (float t = 0f; t < spyglassZoomTime; t += Time.deltaTime)
+        {
+            float k = t / spyglassZoomTime;
+            rt.localScale = Vector3.one * Mathf.Lerp(1f, spyglassZoomScale, k * k);
+            yield return null;
+        }
+        ResetSpyglassOverlay();
+    }
+
+    void ResetSpyglassOverlay()
+    {
+        if (spyglassOverlay == null) return;
+        spyglassOverlay.alpha = 0f;
+        spyglassOverlay.transform.localScale = Vector3.one;
     }
 
     /// <summary>Gentle dolly forward of a shot.</summary>
