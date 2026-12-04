@@ -169,3 +169,7 @@ Packages/packages-lock.json linguist-generated
 
 # Exceptions for .asset files such as lightning pre-baking
 LightingData.asset     binary
+
+# Small textures from the Solarpunk level (abi-1), stored in git directly instead of LFS
+Assets/Art/abi.png -filter -diff -merge
+Assets/Art/Platform/Materials/Solarpunk/colormap_vibes.png -filter -diff -merge
