@@ -35,6 +35,8 @@ public class IntroSequence : MonoBehaviour
         public float duration = 3.6f;
         [TextArea(1, 3)]
         public string text;
+        [Tooltip("Optional narrator voice. The caption stays at least as long as the clip.")]
+        public AudioClip voice;
 
         public Caption() { }
 
@@ -158,6 +160,18 @@ public class IntroSequence : MonoBehaviour
     public float bedPush = 0.4f;
     public float pathPush = 2f;
 
+    [Header("Audio")]
+    [Tooltip("Background music for the whole sequence (loops, fades in and out).")]
+    public AudioClip music;
+    [Range(0f, 1f)] public float musicVolume = 0.7f;
+    public float musicFadeInTime = 2f;
+    public float musicFadeOutTime = 3f;
+    [Tooltip("Music volume multiplier while a voice is speaking.")]
+    [Range(0f, 1f)] public float musicDuckedTo = 0.35f;
+    [Range(0f, 1f)] public float voiceVolume = 1f;
+    [Tooltip("Abi's voice for each dialogue line, same order as Lines. Optional.")]
+    public AudioClip[] lineVoices = new AudioClip[0];
+
     [Header("Closing")]
     public float quoteFadeTime = 1.2f;
     public float quoteHoldTime = 2.5f;
@@ -171,6 +185,9 @@ public class IntroSequence : MonoBehaviour
     bool _sleeping;
     int _captionsPending;
     bool _captionShowing;
+    AudioSource _musicSource;
+    AudioSource _voiceSource;
+    float _musicLevel; // 0..1, driven by fades
     TrailerDirector _trailer;
 
     void Start()
@@ -194,13 +211,65 @@ public class IntroSequence : MonoBehaviour
             gazeDirector.onShotStart = i => Cue(i == 1 ? Beat.GazeTrees : i == 2 ? Beat.GazeMountains : (Beat)(-1));
         if (hintText != null) hintText.enabled = false;
 
+        SetupAudio();
         StartCoroutine(LoadTrailer());
         StartCoroutine(Run());
+    }
+
+    // ---------- Audio ----------
+
+    void SetupAudio()
+    {
+        _musicSource = gameObject.AddComponent<AudioSource>();
+        _musicSource.playOnAwake = false;
+        _musicSource.loop = true;
+        _musicSource.spatialBlend = 0f;
+        _musicSource.volume = 0f;
+
+        _voiceSource = gameObject.AddComponent<AudioSource>();
+        _voiceSource.playOnAwake = false;
+        _voiceSource.loop = false;
+        _voiceSource.spatialBlend = 0f;
+
+        if (music != null)
+        {
+            _musicSource.clip = music;
+            _musicSource.Play();
+        }
+    }
+
+    void Update()
+    {
+        if (_musicSource == null || !_musicSource.isPlaying) return;
+        float duck = _voiceSource != null && _voiceSource.isPlaying ? musicDuckedTo : 1f;
+        float target = musicVolume * _musicLevel * duck;
+        _musicSource.volume = Mathf.MoveTowards(_musicSource.volume, target, Time.deltaTime * 1.2f);
+    }
+
+    IEnumerator FadeMusic(float to, float duration)
+    {
+        float from = _musicLevel;
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            _musicLevel = Mathf.Lerp(from, to, t / duration);
+            yield return null;
+        }
+        _musicLevel = to;
+    }
+
+    void PlayVoice(AudioClip clip)
+    {
+        if (clip == null || _voiceSource == null) return;
+        _voiceSource.Stop();
+        _voiceSource.clip = clip;
+        _voiceSource.volume = voiceVolume;
+        _voiceSource.Play();
     }
 
     IEnumerator Run()
     {
         // 1. The tower, alone in the mist.
+        StartCoroutine(FadeMusic(1f, musicFadeInTime));
         StartCoroutine(Push(camEstablish, establishPush, fadeInTime + establishHoldTime + 10f));
         Cue(Beat.Establish);
         yield return Fade(fade, 1f, 0f, fadeInTime);
@@ -327,6 +396,8 @@ public class IntroSequence : MonoBehaviour
         StartCoroutine(Fade(quoteLine1, 1f, 0f, quoteFadeTime));
         yield return Fade(quoteLine2, 1f, 0f, quoteFadeTime);
         yield return Fade(logoGroup, 0f, 1f, quoteFadeTime * 1.3f);
+        yield return new WaitForSeconds(1.5f);
+        yield return FadeMusic(0f, musicFadeOutTime);
     }
 
     /// <summary>Loads the optional world trailer scene in the background.</summary>
@@ -372,8 +443,10 @@ public class IntroSequence : MonoBehaviour
 
             captionText.text = c.text;
             if (captionShadow != null) captionShadow.text = c.text;
+            PlayVoice(c.voice);
             yield return Fade(captionGroup, 0f, 1f, captionFadeTime);
-            yield return new WaitForSeconds(c.duration);
+            float hold = c.voice != null ? Mathf.Max(c.duration, c.voice.length - captionFadeTime + 0.3f) : c.duration;
+            yield return new WaitForSeconds(hold);
             yield return Fade(captionGroup, 1f, 0f, captionFadeTime);
 
             _captionShowing = false;
@@ -407,6 +480,7 @@ public class IntroSequence : MonoBehaviour
                 hintText.text = n == lines.Length - 1 && !string.IsNullOrEmpty(lastLineHint) ? lastLineHint : defaultHint;
             bodyText.text = line;
             bodyText.maxVisibleCharacters = 0;
+            if (lineVoices != null && n < lineVoices.Length) PlayVoice(lineVoices[n]);
             if (hintText != null) hintText.enabled = false;
 
             _talking = true;
@@ -430,6 +504,7 @@ public class IntroSequence : MonoBehaviour
         }
 
         _talking = false;
+        if (_voiceSource != null) _voiceSource.Stop();
         if (hintText != null)
         {
             hintText.enabled = false;
