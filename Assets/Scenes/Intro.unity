@@ -47494,32 +47494,32 @@ MonoBehaviour:
   captions:
   - beat: 0
     delay: 1
-    duration: 3.6
-    text: Long ago, a group of explorers built this tower to watch over the world.
+    duration: 4.2
+    text: Long ago... a band of explorers raised this tower, to watch over the world.
   - beat: 0
     delay: 0
-    duration: 3.6
-    text: One day they set off... and never came back.
+    duration: 4.2
+    text: One day, they set off... and never returned.
   - beat: 1
     delay: 0.5
-    duration: 3.6
-    text: Abi has lived here alone ever since, counting the days.
+    duration: 4.2
+    text: Since then, Abi has lived here alone... counting the days.
   - beat: 2
     delay: 0.2
-    duration: 3.6
-    text: Every morning, Abi climbs to the top and looks out at the world.
+    duration: 4.2
+    text: Every morning, Abi climbs to the very top... and gazes upon the world.
   - beat: 3
     delay: 0.3
-    duration: 3.6
-    text: Nature has taken back everything the explorers left behind.
+    duration: 4.2
+    text: Nature has reclaimed all that the explorers left behind.
   - beat: 4
     delay: 0.3
-    duration: 3.6
-    text: Somewhere out there, their path is still waiting.
+    duration: 4.2
+    text: Somewhere out there... their path is still waiting.
   - beat: 5
     delay: 0.3
-    duration: 3.6
-    text: But today, something is different. Today, Abi is not alone.
+    duration: 4.2
+    text: But today... something is different. Today, Abi is not alone.
   captionGroup: {fileID: 659337871}
   captionText: {fileID: 611604310}
   captionShadow: {fileID: 1670777217}

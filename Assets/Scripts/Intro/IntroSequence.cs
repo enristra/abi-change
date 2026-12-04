@@ -32,7 +32,7 @@ public class IntroSequence : MonoBehaviour
         public Beat beat;
         [Tooltip("Seconds after the beat starts, or after the previous caption of the same beat.")]
         public float delay;
-        public float duration = 3.6f;
+        public float duration = 4.2f;
         [TextArea(1, 3)]
         public string text;
         [Tooltip("Optional narrator voice. The caption stays at least as long as the clip.")]
@@ -102,13 +102,13 @@ public class IntroSequence : MonoBehaviour
     [Header("Narration captions (one at a time, never during the dialogue)")]
     public Caption[] captions =
     {
-        new Caption(Beat.Establish, 1f, "Long ago, a group of explorers built this tower to watch over the world."),
-        new Caption(Beat.Establish, 0f, "One day they set off... and never came back."),
-        new Caption(Beat.Sleeping, 0.5f, "Abi has lived here alone ever since, counting the days."),
-        new Caption(Beat.Parapet, 0.2f, "Every morning, Abi climbs to the top and looks out at the world."),
-        new Caption(Beat.GazeTrees, 0.3f, "Nature has taken back everything the explorers left behind."),
-        new Caption(Beat.GazeMountains, 0.3f, "Somewhere out there, their path is still waiting."),
-        new Caption(Beat.Decision, 0.3f, "But today, something is different. Today, Abi is not alone."),
+        new Caption(Beat.Establish, 1f, "Long ago... a band of explorers raised this tower, to watch over the world."),
+        new Caption(Beat.Establish, 0f, "One day, they set off... and never returned."),
+        new Caption(Beat.Sleeping, 0.5f, "Since then, Abi has lived here alone... counting the days."),
+        new Caption(Beat.Parapet, 0.2f, "Every morning, Abi climbs to the very top... and gazes upon the world."),
+        new Caption(Beat.GazeTrees, 0.3f, "Nature has reclaimed all that the explorers left behind."),
+        new Caption(Beat.GazeMountains, 0.3f, "Somewhere out there... their path is still waiting."),
+        new Caption(Beat.Decision, 0.3f, "But today... something is different. Today, Abi is not alone."),
     };
     public CanvasGroup captionGroup;
     public TMP_Text captionText;
@@ -171,6 +171,8 @@ public class IntroSequence : MonoBehaviour
     [Range(0f, 1f)] public float voiceVolume = 1f;
     [Tooltip("Abi's voice for each dialogue line, same order as Lines. Optional.")]
     public AudioClip[] lineVoices = new AudioClip[0];
+    [Tooltip("Narrator reading the closing line on black. Optional.")]
+    public AudioClip closingVoice;
 
     [Header("Closing")]
     public float quoteFadeTime = 1.2f;
@@ -389,10 +391,12 @@ public class IntroSequence : MonoBehaviour
 
         // 6. Closing line and logo.
         SetAlpha(titleGroup, 1f);
+        PlayVoice(closingVoice);
         yield return Fade(quoteLine1, 0f, 1f, quoteFadeTime);
         yield return new WaitForSeconds(quoteHoldTime * 0.6f);
         yield return Fade(quoteLine2, 0f, 1f, quoteFadeTime);
         yield return new WaitForSeconds(quoteHoldTime);
+        while (_voiceSource != null && _voiceSource.isPlaying) yield return null;
         StartCoroutine(Fade(quoteLine1, 1f, 0f, quoteFadeTime));
         yield return Fade(quoteLine2, 1f, 0f, quoteFadeTime);
         yield return Fade(logoGroup, 0f, 1f, quoteFadeTime * 1.3f);
