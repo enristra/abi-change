@@ -104,8 +104,7 @@ public class IntroSequence : MonoBehaviour
     {
         new Caption(Beat.Establish, 0.5f, "Long ago... a band of explorers raised this tower, to watch over the world."),
         new Caption(Beat.Sleeping, 0.5f, "Since then, Abi has lived here alone... counting the days."),
-        new Caption(Beat.GazeTrees, 0.3f, "Nature has reclaimed all that the explorers left behind."),
-        new Caption(Beat.GazeMountains, 0.3f, "Somewhere out there... their path is still waiting."),
+        new Caption(Beat.GazeTrees, 1.2f, "Somewhere out there... their path is still waiting."),
         new Caption(Beat.Decision, 0.3f, "But today... something is different. Today, Abi is not alone."),
     };
     public CanvasGroup captionGroup;
@@ -175,8 +174,8 @@ public class IntroSequence : MonoBehaviour
     public AudioClip closingVoice;
 
     [Header("Closing")]
-    public float quoteFadeTime = 0.9f;
-    public float quoteHoldTime = 1.8f;
+    public float quoteFadeTime = 0.7f;
+    public float quoteHoldTime = 1.2f;
 
     [Header("World trailer (optional, after the gaze)")]
     [Tooltip("Scene built by ABI > Build Trailer Scene. Leave empty to skip it.")]
@@ -210,7 +209,12 @@ public class IntroSequence : MonoBehaviour
         SetAlpha(logoGroup, 0f);
         SetAlpha(captionGroup, 0f);
         if (gazeDirector != null)
-            gazeDirector.onShotStart = i => Cue(i == 1 ? Beat.GazeTrees : i == 2 ? Beat.GazeMountains : (Beat)(-1));
+            gazeDirector.onShotStart = i =>
+            {
+                // GazeTrees = first gaze shot, GazeMountains = last gaze shot
+                if (i == 0) Cue(Beat.GazeTrees);
+                if (i > 0 && gazeDirector.shots != null && i == gazeDirector.shots.Length - 1) Cue(Beat.GazeMountains);
+            };
         if (hintText != null) hintText.enabled = false;
 
         SetupAudio();

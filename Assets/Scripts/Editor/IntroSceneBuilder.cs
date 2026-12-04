@@ -749,9 +749,6 @@ public static class IntroSceneBuilder
             // Out from the balcony, gliding down towards the forest along the path
             GazeShot(shots, "1_ToTheForest", new Vector3(0f, 17f, 13f), PathPoint(0.22f) + up(1f),
                 PathPoint(0.2f) + up(8f), PathPoint(0.42f) + up(2f), 3.5f),
-            // Low along the path, between the trees
-            GazeShot(shots, "2_ThroughTheTrees", PathPoint(0.3f) + up(3.2f), PathPoint(0.44f) + up(2.5f),
-                PathPoint(0.55f) + up(3.2f), PathPoint(0.7f) + up(2.5f), 3.5f),
             // The path vanishes into the mist, then we rise to the mountains
             GazeShot(shots, "3_TheMountains", PathPoint(0.62f) + up(4f), PathPoint(0.95f) + up(3f),
                 PathPoint(0.55f) + new Vector3(0f, 32f, -14f), new Vector3(0f, 50f, 300f), 4f),

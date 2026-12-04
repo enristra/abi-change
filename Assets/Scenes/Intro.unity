@@ -420,12 +420,7 @@ MonoBehaviour:
     text: Since then, Abi has lived here alone... counting the days.
     voice: {fileID: 0}
   - beat: 3
-    delay: 0.3
-    duration: 4.2
-    text: Nature has reclaimed all that the explorers left behind.
-    voice: {fileID: 0}
-  - beat: 4
-    delay: 0.3
+    delay: 1.2
     duration: 4.2
     text: Somewhere out there... their path is still waiting.
     voice: {fileID: 0}
@@ -474,8 +469,8 @@ MonoBehaviour:
   voiceVolume: 1
   lineVoices: []
   closingVoice: {fileID: 0}
-  quoteFadeTime: 0.9
-  quoteHoldTime: 1.8
+  quoteFadeTime: 0.7
+  quoteHoldTime: 1.2
   trailerScene: 
 --- !u!4 &2619556
 Transform:
@@ -11424,10 +11419,6 @@ MonoBehaviour:
   shots:
   - from: {fileID: 1398163605}
     to: {fileID: 1502841509}
-    duration: 3.5
-    title: 
-  - from: {fileID: 283718619}
-    to: {fileID: 253822392}
     duration: 3.5
     title: 
   - from: {fileID: 1946101253}
