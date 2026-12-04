@@ -102,10 +102,8 @@ public class IntroSequence : MonoBehaviour
     [Header("Narration captions (one at a time, never during the dialogue)")]
     public Caption[] captions =
     {
-        new Caption(Beat.Establish, 1f, "Long ago... a band of explorers raised this tower, to watch over the world."),
-        new Caption(Beat.Establish, 0f, "One day, they set off... and never returned."),
+        new Caption(Beat.Establish, 0.5f, "Long ago... a band of explorers raised this tower, to watch over the world."),
         new Caption(Beat.Sleeping, 0.5f, "Since then, Abi has lived here alone... counting the days."),
-        new Caption(Beat.Parapet, 0.2f, "Every morning, Abi climbs to the very top... and gazes upon the world."),
         new Caption(Beat.GazeTrees, 0.3f, "Nature has reclaimed all that the explorers left behind."),
         new Caption(Beat.GazeMountains, 0.3f, "Somewhere out there... their path is still waiting."),
         new Caption(Beat.Decision, 0.3f, "But today... something is different. Today, Abi is not alone."),
@@ -129,31 +127,33 @@ public class IntroSequence : MonoBehaviour
     public float charDelay = 0.04f;
 
     [Header("Timings (seconds)")]
-    public float fadeInTime = 2.5f;
+    public float fadeInTime = 1.8f;
     [Tooltip("Minimum time on the tower before the cut; the sequence also waits for its captions.")]
-    public float establishHoldTime = 3.5f;
-    public float sleepTime = 1.5f;
+    public float establishHoldTime = 2f;
+    public float sleepTime = 0.8f;
     public float wakeUpTime = 0.8f;
-    public float lookAroundTime = 1.4f;
-    public int walkSteps = 6;
-    public float stepTime = 0.3f;
+    public float lookAroundTime = 1f;
+    public int walkSteps = 4;
+    public float stepTime = 0.25f;
     public float stepHeight = 0.1f;
     [Tooltip("Time per stair step when climbing or going down.")]
     public float stairStepTime = 0.16f;
     [Tooltip("How many room steps Abi climbs on screen before the cut to the balcony.")]
-    public int roomStepsShown = 5;
+    public int roomStepsShown = 3;
+    [Tooltip("Show the wide shot of the first outside steps before jumping to the bottom.")]
+    public bool showDescentWide = false;
     [Tooltip("How many outside steps are shown in the wide shot before jumping to the bottom.")]
     public int descentStepsWide = 22;
     [Tooltip("How many steps before the bottom the low shot starts.")]
-    public int descentStepsLow = 14;
+    public int descentStepsLow = 10;
     [Tooltip("Must match the Default Blend time on the CinemachineBrain.")]
     public float cameraBlendTime = 2.5f;
     public float takeSpyglassTime = 0.8f;
     [Tooltip("How long the round spyglass view stays before zooming to full screen.")]
-    public float spyglassCircleTime = 1.3f;
+    public float spyglassCircleTime = 0.9f;
     public float spyglassZoomTime = 0.9f;
     public float spyglassZoomScale = 3.6f;
-    public float pathWalkTime = 5f;
+    public float pathWalkTime = 3.5f;
 
     [Header("Gentle camera push (metres forward)")]
     public float establishPush = 12f;
@@ -175,8 +175,8 @@ public class IntroSequence : MonoBehaviour
     public AudioClip closingVoice;
 
     [Header("Closing")]
-    public float quoteFadeTime = 1.2f;
-    public float quoteHoldTime = 2.5f;
+    public float quoteFadeTime = 0.9f;
+    public float quoteHoldTime = 1.8f;
 
     [Header("World trailer (optional, after the gaze)")]
     [Tooltip("Scene built by ABI > Build Trailer Scene. Leave empty to skip it.")]
@@ -360,10 +360,14 @@ public class IntroSequence : MonoBehaviour
         yield return Rotate(mascot.rotation, FacingTo(mascot.position, top), 0.35f);
         yield return WalkTo(top, 4);
 
-        yield return CutTo(camDescentWide);
         int steps = descentPath.childCount;
-        int wideEnd = Mathf.Clamp(descentStepsWide, 1, steps);
-        yield return FollowPath(descentPath, 1, wideEnd);
+        int wideEnd = 1;
+        if (showDescentWide)
+        {
+            yield return CutTo(camDescentWide);
+            wideEnd = Mathf.Clamp(descentStepsWide, 1, steps);
+            yield return FollowPath(descentPath, 1, wideEnd);
+        }
         yield return Fade(fade, 0f, 1f, 0.35f);
 
         int lowStart = Mathf.Clamp(steps - descentStepsLow, wideEnd, steps - 1);
