@@ -420,8 +420,13 @@ MonoBehaviour:
     text: Since then, Abi has lived here alone... counting the days.
     voice: {fileID: 0}
   - beat: 3
-    delay: 1.2
-    duration: 4.2
+    delay: 1
+    duration: 3.6
+    text: For ages, no one has explored this world... and the mist has slowly covered it all.
+    voice: {fileID: 0}
+  - beat: 4
+    delay: 0.3
+    duration: 3.6
     text: Somewhere out there... their path is still waiting.
     voice: {fileID: 0}
   - beat: 5
@@ -11419,11 +11424,11 @@ MonoBehaviour:
   shots:
   - from: {fileID: 1398163605}
     to: {fileID: 1502841509}
-    duration: 3.5
+    duration: 4.5
     title: 
   - from: {fileID: 1946101253}
     to: {fileID: 1336983676}
-    duration: 4
+    duration: 5.5
     title: 
   canvasGroup: {fileID: 504375533}
   dip: {fileID: 1081170403}

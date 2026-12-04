@@ -104,7 +104,8 @@ public class IntroSequence : MonoBehaviour
     {
         new Caption(Beat.Establish, 0.5f, "Long ago... a band of explorers raised this tower, to watch over the world."),
         new Caption(Beat.Sleeping, 0.5f, "Since then, Abi has lived here alone... counting the days."),
-        new Caption(Beat.GazeTrees, 1.2f, "Somewhere out there... their path is still waiting."),
+        new Caption(Beat.GazeTrees, 1f, "For ages, no one has explored this world... and the mist has slowly covered it all.") { duration = 3.6f },
+        new Caption(Beat.GazeMountains, 0.3f, "Somewhere out there... their path is still waiting.") { duration = 3.6f },
         new Caption(Beat.Decision, 0.3f, "But today... something is different. Today, Abi is not alone."),
     };
     public CanvasGroup captionGroup;
