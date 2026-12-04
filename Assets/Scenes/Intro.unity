@@ -47456,6 +47456,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 416f6d95e6c5430ca2f8c3dccf7d1bfa, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::IntroSequence
+  music: {fileID: 8300000, guid: 8430986f6599044488d6c7e558191899, type: 3}
   mascot: {fileID: 2116718879}
   poseLying: {fileID: 2109648701}
   poseStanding: {fileID: 40708835}

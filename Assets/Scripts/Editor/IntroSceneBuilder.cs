@@ -26,6 +26,7 @@ public static class IntroSceneBuilder
     const string KitPath = "Assets/Art/Platform/Models/kenney_platformer-kit/Models/FBX format/";
     const string FontPath = "Assets/Art/Fonts/freedoka/Fredoka-VariableFont_wdth,wght SDF.asset";
     const string MascotModelPath = "Assets/Abi2.fbx"; // used if present, otherwise a stand-in built from primitives
+    const string MusicPath = "Assets/Art/Audio/Music/[CINEMATIC Emotional] Time Flies.wav";
 
     // Tower
     const float E = 18f;            // height of the room floor above the ground
@@ -122,6 +123,7 @@ public static class IntroSceneBuilder
         seq.camPath = camPath;
         seq.gazeDirector = gaze;
         seq.trailerScene = "";
+        seq.music = AssetDatabase.LoadAssetAtPath<AudioClip>(MusicPath);
 
         RenderSettings.sun = sun;
 
