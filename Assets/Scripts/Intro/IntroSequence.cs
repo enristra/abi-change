@@ -174,6 +174,19 @@ public class IntroSequence : MonoBehaviour
     [Tooltip("Narrator reading the closing line on black. Optional.")]
     public AudioClip closingVoice;
 
+    [Header("Abi babble (Animal Crossing style)")]
+    [Tooltip("Little vowel sounds while Abi's text types out. Used for lines without a Line Voice.")]
+    public bool babble = true;
+    [Tooltip("Optional: your own short syllable sounds (a, e, i, o, u...). Empty = generated in code.")]
+    public AudioClip[] babbleClips = new AudioClip[0];
+    [Tooltip("Higher = squeakier. 1 = original pitch of the clips.")]
+    public float babblePitch = 1.5f;
+    [Tooltip("How much the pitch changes from letter to letter.")]
+    [Range(0f, 0.6f)] public float babblePitchVariation = 0.25f;
+    [Tooltip("1 = a sound on every letter, 2 = every other letter (closer to Animal Crossing).")]
+    [Range(1, 4)] public int babbleEveryNLetters = 2;
+    [Range(0f, 1f)] public float babbleVolume = 0.55f;
+
     [Header("Closing")]
     public float quoteFadeTime = 0.7f;
     public float quoteHoldTime = 1.2f;
@@ -189,6 +202,8 @@ public class IntroSequence : MonoBehaviour
     bool _captionShowing;
     AudioSource _musicSource;
     AudioSource _voiceSource;
+    AudioSource _babbleSource;
+    AudioClip[] _babble;
     float _musicLevel; // 0..1, driven by fades
     TrailerDirector _trailer;
 
@@ -243,12 +258,66 @@ public class IntroSequence : MonoBehaviour
             _musicSource.clip = music;
             _musicSource.Play();
         }
+
+        _babbleSource = gameObject.AddComponent<AudioSource>();
+        _babbleSource.playOnAwake = false;
+        _babbleSource.spatialBlend = 0f;
+        _babble = babbleClips != null && babbleClips.Length > 0 ? babbleClips : MakeBabbleClips();
+    }
+
+    /// <summary>Five short vowel-like blips (a, e, i, o, u), synthesised so no audio files are needed.</summary>
+    static AudioClip[] MakeBabbleClips()
+    {
+        // Rough first and second formants of a, e, i, o, u
+        float[,] formants = { { 800f, 1200f }, { 500f, 1800f }, { 320f, 2300f }, { 500f, 900f }, { 350f, 750f } };
+        const int rate = 44100;
+        const float length = 0.075f, f0 = 210f;
+        int n = (int)(rate * length);
+        var clips = new AudioClip[5];
+        for (int v = 0; v < 5; v++)
+        {
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / rate;
+                float env = Mathf.Min(1f, t / 0.006f) * Mathf.Exp(-t / 0.03f);
+                float sample = 0f;
+                for (int h = 1; h <= 14; h++)
+                {
+                    float f = f0 * h;
+                    float w = Gauss(f, formants[v, 0], 160f) + 0.6f * Gauss(f, formants[v, 1], 260f) + 0.08f;
+                    sample += Mathf.Sin(2f * Mathf.PI * f * t) * w / h;
+                }
+                data[i] = sample * env * 0.5f;
+            }
+            clips[v] = AudioClip.Create("Babble_" + "aeiou"[v], n, 1, rate, false);
+            clips[v].SetData(data, 0);
+        }
+        return clips;
+    }
+
+    static float Gauss(float x, float mean, float width)
+    {
+        float d = (x - mean) / width;
+        return Mathf.Exp(-0.5f * d * d);
+    }
+
+    /// <summary>One blip for this letter: the same letter always sounds the same.</summary>
+    void Babble(char c)
+    {
+        if (!babble || _babbleSource == null || _babble == null || _babble.Length == 0) return;
+        if (!char.IsLetter(c)) return;
+        int k = char.ToLowerInvariant(c) - 'a';
+        if (k < 0 || k > 25) k = c % 26;
+        _babbleSource.pitch = babblePitch * (1f + ((k % 7) / 6f - 0.5f) * 2f * babblePitchVariation) * Random.Range(0.97f, 1.03f);
+        _babbleSource.PlayOneShot(_babble[k % _babble.Length], babbleVolume);
     }
 
     void Update()
     {
         if (_musicSource == null || !_musicSource.isPlaying) return;
-        float duck = _voiceSource != null && _voiceSource.isPlaying ? musicDuckedTo : 1f;
+        bool speaking = _talking || (_voiceSource != null && _voiceSource.isPlaying);
+        float duck = speaking ? musicDuckedTo : 1f;
         float target = musicVolume * _musicLevel * duck;
         _musicSource.volume = Mathf.MoveTowards(_musicSource.volume, target, Time.deltaTime * 1.2f);
     }
@@ -493,13 +562,17 @@ public class IntroSequence : MonoBehaviour
                 hintText.text = n == lines.Length - 1 && !string.IsNullOrEmpty(lastLineHint) ? lastLineHint : defaultHint;
             bodyText.text = line;
             bodyText.maxVisibleCharacters = 0;
-            if (lineVoices != null && n < lineVoices.Length) PlayVoice(lineVoices[n]);
+            bool hasVoice = lineVoices != null && n < lineVoices.Length && lineVoices[n] != null;
+            if (hasVoice) PlayVoice(lineVoices[n]);
+            int letters = 0;
             if (hintText != null) hintText.enabled = false;
 
             _talking = true;
             for (int i = 1; i <= line.Length; i++)
             {
                 bodyText.maxVisibleCharacters = i;
+                if (!hasVoice && char.IsLetter(line[i - 1]) && letters++ % Mathf.Max(1, babbleEveryNLetters) == 0)
+                    Babble(line[i - 1]);
                 float t = 0f;
                 while (t < charDelay)
                 {
